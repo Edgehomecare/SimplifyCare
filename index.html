@@ -424,7 +424,7 @@
           <span class="icon">🗓️</span> Staff Rota
         </div>
         <div class="nav-item staff-only" onclick="showPage('my-rota')">
-          <span class="icon">🗓️</span> My Rota
+          <span class="icon">⏱️</span> My Visits &amp; Clock In
         </div>
         <div class="nav-item staff-only" onclick="showPage('my-training')">
           <span class="icon">🎓</span> My Training
@@ -459,6 +459,7 @@
 
     <!-- MAIN CONTENT -->
     <main class="main">
+      <div id="carer-visit-banner" style="display:none;"></div>
 
       <!-- DASHBOARD -->
       <div class="page active" id="page-dashboard">
@@ -584,7 +585,8 @@
           <button class="btn-add" onclick="resetResidentModalFields();resetResidentModalTabs();attachFormattingToolbars();openModal('resident-modal')">+ Add Resident</button>
         </div>
         <div class="search-bar">
-          <input type="text" placeholder="Search residents..." oninput="filterResidents(this.value)" />
+          <input type="text" id="residents-search" placeholder="Search residents..." oninput="filterResidents(this.value)" />
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;margin-top:8px;cursor:pointer;"><input type="checkbox" id="residents-show-archived" onchange="filterResidents(document.getElementById('residents-search').value)" style="width:auto;" /> Show archived clients (<span id="residents-archived-count">0</span>)</label>
         </div>
         <div class="card">
           <div class="table-wrap">
@@ -928,7 +930,10 @@
             <h1>🗓️ Staff Rota</h1>
             <p>Schedule shifts, view weekly and monthly rotas</p>
           </div>
-          <button class="btn-add" onclick="openShiftForDate('','')">+ Add Shift</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn-add" style="background:var(--blue);" onclick="openPasteShifts()">📋 Paste shifts</button>
+            <button class="btn-add" onclick="openShiftForDate('','')">+ Add Shift</button>
+          </div>
         </div>
 
         <!-- Rota Sub-Nav -->
@@ -993,9 +998,17 @@
       <!-- MY ROTA (care staff) -->
       <div class="page" id="page-my-rota">
         <div class="page-header">
-          <h1>🗓️ My Rota</h1>
-          <p>Who you're rostered to see, day by day.</p>
+          <h1>⏱️ My Visits &amp; Clock In</h1>
+          <p>Clock in when you arrive, clock out when you leave. Your visits for the day are below.</p>
         </div>
+        <details class="card" style="margin-bottom:16px;" id="clock-howto">
+          <summary style="cursor:pointer;font-weight:700;font-size:15px;">❓ How to clock in and out (3 steps)</summary>
+          <div style="margin-top:12px;"><div style="display:grid;gap:10px;">
+        <div style="display:flex;gap:12px;align-items:center;background:#ecfdf5;border-radius:12px;padding:12px 14px;"><div style="font-size:28px;">🟢</div><div><strong>1. Arrive → tap Clock In</strong><div style="font-size:13px;color:var(--muted);">A banner at the top of the app tells you when it's time.</div></div></div>
+        <div style="display:flex;gap:12px;align-items:center;background:#eff6ff;border-radius:12px;padding:12px 14px;"><div style="font-size:28px;">✍️</div><div><strong>2. Write your daily note</strong><div style="font-size:13px;color:var(--muted);">Tap "Daily note" in the green banner — the client is filled in for you.</div></div></div>
+        <div style="display:flex;gap:12px;align-items:center;background:#fef2f2;border-radius:12px;padding:12px 14px;"><div style="font-size:28px;">🔴</div><div><strong>3. Leaving → tap Clock Out</strong><div style="font-size:13px;color:var(--muted);">After saving your note, the app asks if you're finishing — tap OK.</div></div></div>
+      </div></div>
+        </details>
         <div class="card">
           <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;">
             <button class="btn btn-cancel" style="padding:8px 16px;" onclick="myRotaChangeDay(-1)">← Previous Day</button>
@@ -1537,6 +1550,23 @@
       <button class="btn btn-cancel" onclick="closeModal('view-resident-modal')">Close</button>
       <button class="btn btn-save" onclick="editFromView()">✏️ Edit</button>
       <button class="btn btn-save" style="background:var(--blue);" onclick="printCarePlan()">🖨️ Print Care Plan</button>
+      <button class="btn btn-cancel admin-only-history" onclick="openRecordHistory('residents', currentViewResidentId, document.getElementById('view-resident-title').textContent)">🕘 Change history</button>
+    </div>
+  </div>
+</div>
+
+<!-- CHANGE HISTORY MODAL (admin only) -->
+<div class="modal-overlay" id="history-modal">
+  <div class="modal" style="max-width:760px;">
+    <div class="modal-header">
+      <h2 id="history-modal-title">Change history</h2>
+      <button class="modal-close" onclick="closeModal('history-modal')">✕</button>
+    </div>
+    <p style="font-size:12px;color:var(--muted);margin:0 0 12px;">Every edit and deletion is recorded automatically and cannot be changed or removed — not even by admins.</p>
+    <div id="history-modal-list"><div class="loading">Loading...</div></div>
+    <div class="form-actions" style="margin-top:16px;">
+      <button class="btn btn-cancel" onclick="closeModal('history-modal')">Close</button>
+      <button class="btn btn-save" style="background:var(--blue);" onclick="printRecordHistory()">🖨️ Print</button>
     </div>
   </div>
 </div>
@@ -1879,6 +1909,58 @@
 </div>
 
 <!-- SHIFT MODAL -->
+<!-- CARER CLOCK-IN WELCOME (shown once per phone) -->
+<div class="modal-overlay" id="clock-welcome-modal">
+  <div class="modal" style="max-width:460px;">
+    <div class="modal-header">
+      <h2>⏱️ New: clock in &amp; out of every visit</h2>
+      <button class="modal-close" onclick="closeClockWelcome()">✕</button>
+    </div>
+    <p style="font-size:14px;margin:0 0 14px;line-height:1.5;">Please clock in when you arrive at each visit and clock out when you leave. It takes one tap and shows the office you're safe and on time.</p>
+    <div style="display:grid;gap:10px;">
+        <div style="display:flex;gap:12px;align-items:center;background:#ecfdf5;border-radius:12px;padding:12px 14px;"><div style="font-size:28px;">🟢</div><div><strong>1. Arrive → tap Clock In</strong><div style="font-size:13px;color:var(--muted);">A banner at the top of the app tells you when it's time.</div></div></div>
+        <div style="display:flex;gap:12px;align-items:center;background:#eff6ff;border-radius:12px;padding:12px 14px;"><div style="font-size:28px;">✍️</div><div><strong>2. Write your daily note</strong><div style="font-size:13px;color:var(--muted);">Tap "Daily note" in the green banner — the client is filled in for you.</div></div></div>
+        <div style="display:flex;gap:12px;align-items:center;background:#fef2f2;border-radius:12px;padding:12px 14px;"><div style="font-size:28px;">🔴</div><div><strong>3. Leaving → tap Clock Out</strong><div style="font-size:13px;color:var(--muted);">After saving your note, the app asks if you're finishing — tap OK.</div></div></div>
+      </div>
+    <div style="font-size:12px;color:var(--muted);margin:14px 0 0;line-height:1.5;">📍 If your phone asks to use your location, tap <strong>Allow</strong>. It's only recorded at the moment you clock in or out.</div>
+    <div class="form-actions" style="margin-top:16px;">
+      <button class="btn btn-primary" style="width:100%;padding:14px;font-size:16px;" onclick="closeClockWelcome()">Got it</button>
+    </div>
+  </div>
+</div>
+
+<!-- PASTE SHIFTS MODAL -->
+<div class="modal-overlay" id="paste-shifts-modal">
+  <div class="modal" style="max-width:900px;">
+    <div class="modal-header">
+      <h2>📋 Paste shifts</h2>
+      <button class="modal-close" onclick="closeModal('paste-shifts-modal')">✕</button>
+    </div>
+    <div style="font-size:13px;color:var(--muted);margin-bottom:10px;line-height:1.5;">
+      Copy shifts from <strong>Findmyshift</strong>, <strong>Excel</strong>, <strong>Word</strong> or an email and paste them below, then press <strong>Check shifts</strong>. Nothing is saved until you confirm.<br>
+      Works with: the Findmyshift week grid (staff down the side, days across the top) · a table with columns like Date, Staff, Client, Start, End · or one shift per line, e.g. <code>08/12/2026 Jane Smith John Baker 08:00-09:30</code>
+    </div>
+    <div class="form-grid">
+      <div class="form-group"><label>Date to use if a row has no date (or week the grid starts)</label><input type="date" id="ps-default-date" /></div>
+      <div class="form-group"><label>Visit type for these shifts</label>
+        <select id="ps-type">
+          <option>Regular Visit</option><option>Personal Care</option><option>Medication</option>
+          <option>Check-in</option><option>Night Care</option><option>Sleep-In</option><option>Waking Night</option><option>Hospital Visit</option><option>Other</option>
+        </select>
+      </div>
+      <div class="form-group full"><label>Paste here</label>
+        <textarea id="ps-text" style="min-height:160px;font-family:monospace;font-size:12px;" placeholder="Paste your shifts here..."></textarea>
+      </div>
+    </div>
+    <div id="ps-preview" style="margin-top:8px;"></div>
+    <div class="form-actions">
+      <button class="btn btn-cancel" onclick="closeModal('paste-shifts-modal')">Cancel</button>
+      <button class="btn btn-primary" onclick="checkPastedShifts()">Check shifts</button>
+      <button class="btn btn-save" id="ps-save-btn" style="display:none;" onclick="savePastedShifts()">Add shifts</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="shift-modal">
   <div class="modal" style="max-width:560px;">
     <div class="modal-header">
@@ -2246,7 +2328,7 @@
         <div class="form-group"><label>Move-in Date</label><input type="date" id="r-movein" /></div>
         <div class="form-group"><label>Key Worker</label><input id="r-keyworker" placeholder="Assigned key worker" /></div>
         <div class="form-group"><label>Status</label>
-          <select id="r-status"><option value="active">Active</option><option value="inactive">Inactive</option><option value="hospital">Hospital</option><option value="discharged">Discharged</option></select>
+          <select id="r-status"><option value="active">Active</option><option value="inactive">Inactive</option><option value="hospital">Hospital</option><option value="discharged">Discharged</option><option value="archived">Archived (left the service)</option></select>
         </div>
         <div class="form-group full">
           <label>Expected Visit Days (used by Rota Coverage Check to flag missed visits)</label>
@@ -2807,6 +2889,11 @@
           <span><strong>Family can see this note</strong><br><span style="font-size:12px;color:var(--muted);">Only applies where the client's family portal includes daily notes. Untick for anything not suitable for family. Safeguarding, incident and skin integrity notes are never shared.</span></span>
         </label>
       </div>
+      <div class="form-group full" id="n-edit-reason-row" style="display:none;">
+        <label>Reason for change *</label>
+        <input id="n-edit-reason" placeholder="e.g. Typo corrected, wrong client chosen, late information added" maxlength="300" />
+        <div style="font-size:11px;color:var(--muted);margin-top:4px;">The original wording is kept in the note's history. Managers can see who changed it, when, and why.</div>
+      </div>
     </div>
     <div class="form-actions">
       <button class="btn btn-cancel" onclick="closeModal('note-modal')">Cancel</button>
@@ -3248,6 +3335,8 @@ const TRAINING_MODULES = [
     applyRoleRestrictions();
     if (currentRole === 'care_staff') {
       showPage('my-rota');
+      refreshCarerVisitBanner();
+      showClockWelcomeOnce();
     } else {
       loadDashboard();
       checkReviewReminders(true);
@@ -3289,6 +3378,7 @@ const TRAINING_MODULES = [
     if (name === 'rota') initRota();
     if (name === 'scheduler') initScheduler();
     if (name === 'my-rota') loadMyRota();
+    if (currentRole === 'care_staff') refreshCarerVisitBanner();
     if (name === 'my-training') { loadMyTraining(); loadTrainingModules(); }
     if (name === 'emergency-contacts') loadEmergencyContacts();
     if (name === 'mileage') initMileage();
@@ -3790,7 +3880,10 @@ const TRAINING_MODULES = [
   async function loadResidents() {
     const { data, error } = await db.from('residents').select('*').order('last_name');
     allResidents = data || [];
-    renderResidents(allResidents);
+    const ac = document.getElementById('residents-archived-count');
+    if (ac) ac.textContent = allResidents.filter(r => r.status === 'archived').length;
+    const q = document.getElementById('residents-search');
+    filterResidents(q ? q.value : '');
   }
 
   function renderResidents(list) {
@@ -3806,14 +3899,40 @@ const TRAINING_MODULES = [
         <td style="display:flex;gap:6px;">
           <button class="btn btn-cancel" style="padding:5px 12px;font-size:12px;" onclick="viewResident('${r.id}')">View</button>
           <button class="btn btn-save" style="padding:5px 12px;font-size:12px;" onclick="editResident('${r.id}')">Edit</button>
-          <button class="btn btn-danger" style="padding:5px 12px;font-size:12px;" onclick="deleteResident('${r.id}')">Delete</button>
+          ${r.status === 'archived'
+            ? `<button class="btn btn-cancel" style="padding:5px 12px;font-size:12px;" onclick="restoreResident('${r.id}')">Restore</button>${currentRole === 'admin' ? `<button class="btn btn-danger" style="padding:5px 12px;font-size:12px;" onclick="deleteResident('${r.id}')">Delete</button>` : ''}`
+            : `<button class="btn btn-danger" style="padding:5px 12px;font-size:12px;" onclick="archiveResident('${r.id}')">Archive</button>`}
         </td>
       </tr>`).join('');
   }
 
   function filterResidents(q) {
-    const filtered = allResidents.filter(r => `${r.first_name} ${r.last_name}`.toLowerCase().includes(q.toLowerCase()));
+    const showArchived = document.getElementById('residents-show-archived')?.checked;
+    const filtered = allResidents.filter(r => (showArchived ? r.status === 'archived' : r.status !== 'archived')
+      && `${r.first_name} ${r.last_name}`.toLowerCase().includes(String(q || '').toLowerCase()));
     renderResidents(filtered);
+  }
+
+  // Archiving keeps the client's records (notes, care plan, MAR) for the retention period,
+  // but hides them from everyday lists, staff note forms and rota pickers.
+  async function archiveResident(id) {
+    const r = allResidents.find(x => x.id === id);
+    const name = r ? `${r.first_name || ''} ${r.last_name || ''}`.trim() : 'this client';
+    if (!confirm(`Archive ${name}?\n\nUse this when a client leaves the service. Their care plan and daily notes are kept, but they will no longer appear in client lists, the daily note form or the rota. You can restore them at any time.`)) return;
+    const { error } = await db.from('residents').update({ status: 'archived', family_portal_enabled: false, updated_at: new Date().toISOString() }).eq('id', id);
+    if (error) { showToast('Could not archive: ' + error.message, true); return; }
+    showToast(`${name} archived`);
+    loadResidents();
+  }
+
+  async function restoreResident(id) {
+    const r = allResidents.find(x => x.id === id);
+    const name = r ? `${r.first_name || ''} ${r.last_name || ''}`.trim() : 'this client';
+    if (!confirm(`Restore ${name} as an active client?`)) return;
+    const { error } = await db.from('residents').update({ status: 'active', updated_at: new Date().toISOString() }).eq('id', id);
+    if (error) { showToast('Could not restore: ' + error.message, true); return; }
+    showToast(`${name} restored`);
+    loadResidents();
   }
 
   async function saveResident() {
@@ -3947,7 +4066,9 @@ const TRAINING_MODULES = [
   }
 
   async function deleteResident(id) {
-    if (!confirm('Are you sure you want to delete this resident? This cannot be undone.')) return;
+    if (currentRole !== 'admin') { showToast('Only admins can permanently delete a client.', true); return; }
+    if (!confirm('Permanently delete this client?\n\nCare records should normally be kept for 8 years after care ends. Archive the client instead unless this record was created by mistake.\n\nThis cannot be undone.')) return;
+    if (prompt('Type DELETE to confirm permanent deletion.') !== 'DELETE') return;
     await db.from('residents').delete().eq('id', id);
     loadResidents();
   }
@@ -3964,6 +4085,7 @@ const TRAINING_MODULES = [
     currentViewResidentSignoff = r.care_plan_signoff || {};
 
     document.getElementById('view-resident-title').textContent = `${r.first_name || ''} ${r.last_name || ''}`;
+    document.querySelectorAll('.admin-only-history').forEach(b => { b.style.display = currentRole === 'admin' ? '' : 'none'; });
 
     const age = r.date_of_birth ? Math.floor((new Date() - new Date(r.date_of_birth)) / 31557600000) + ' yrs' : '—';
 
@@ -5595,7 +5717,7 @@ const TRAINING_MODULES = [
     _unlinkedResidents = resRes.data || [];
     const notes = notesRes.data || [];
     if (!notes.length) { el.innerHTML = '<p style="color:var(--green);font-size:13px;">✓ Every daily note is linked to a client.</p>'; refreshUnlinkedCount(); return; }
-    const options = _unlinkedResidents.map(r => `<option value="${r.id}">${emEsc(`${r.first_name || ''} ${r.last_name || ''}`.trim())}${r.status !== 'active' ? ' (inactive)' : ''}</option>`).join('');
+    const options = _unlinkedResidents.map(r => `<option value="${r.id}">${emEsc(`${r.first_name || ''} ${r.last_name || ''}`.trim())}${r.status !== 'active' ? ` (${emEsc(r.status || 'inactive')})` : ''}</option>`).join('');
     el.innerHTML = notes.map(n => {
       const multi = /[\/&+]|\sand\s/i.test(n.resident_name || '');
       return `<div id="ul-row-${n.id}" style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:10px;">
@@ -7240,13 +7362,14 @@ const TRAINING_MODULES = [
         <td>${formatDateTime(n.created_at)}</td>
         <td>${n.resident_name || '—'}</td>
         <td>${noteCategoryBadges(n)}</td>
-        <td style="max-width:300px;">${renderNoteFormatting((n.note || '').substring(0, 100))}${(n.note || '').length > 100 ? '...' : ''}</td>
+        <td style="max-width:300px;">${renderNoteFormatting((n.note || '').substring(0, 100))}${(n.note || '').length > 100 ? '...' : ''}${n.edit_reason ? ' <span class="badge badge-amber" title="This note has been edited">edited</span>' : ''}</td>
         <td>${n.staff_name || '—'}</td>
         <td style="display:flex;gap:6px;">
           ${canEdit ? `
           <button class="btn btn-save" style="padding:5px 12px;font-size:12px;" onclick="editNote('${n.id}')">Edit</button>
           <button class="btn btn-danger" style="padding:5px 12px;font-size:12px;" onclick="deleteNote('${n.id}')">Delete</button>
           ` : (currentRole !== 'admin' ? '<span style="font-size:11px;color:var(--muted);">Locked after today</span>' : '')}
+          ${currentRole === 'admin' ? `<button class="btn btn-cancel" style="padding:5px 12px;font-size:12px;" onclick="openRecordHistory('daily_notes', '${n.id}', 'Daily note — ${emEsc(String(n.resident_name || '').replace(/['\\]/g, ''))}')">History</button>` : ''}
         </td>
       </tr>`;
     }).join('');
@@ -7258,7 +7381,15 @@ const TRAINING_MODULES = [
   }
 
   function openNewNoteModal() {
+    if (currentRole === 'care_staff') {
+      const st = carerVisitState();
+      if (st.kind === 'due' && confirm(`You haven't clocked in for your ${(st.shift.start_time || '').slice(0, 5)} visit with ${st.shift.client_name || 'your client'}.\n\nClock in now?`)) {
+        handleClockIn(st.shift.id, null);
+      }
+    }
     document.getElementById('n-edit-id').value = '';
+    document.getElementById('n-edit-reason').value = '';
+    document.getElementById('n-edit-reason-row').style.display = 'none';
     document.getElementById('n-date').value = localISODate(new Date());
     document.getElementById('n-time').value = '';
     document.getElementById('n-resident').value = '';
@@ -7589,9 +7720,19 @@ const TRAINING_MODULES = [
       payload.resident_name = match.name;
       payload.resident_id = match.id;
     }
+    const editId = document.getElementById('n-edit-id').value;
+    if (editId) {
+      const reason = val('n-edit-reason').trim().replace(/\|/g, '/');
+      if (reason.length < 3) {
+        showToast('Please give a reason for changing this note.', true);
+        document.getElementById('n-edit-reason').focus();
+        return;
+      }
+      // "|timestamp" makes every edit's reason unique so the history never reuses an old one
+      payload.edit_reason = reason + '|' + new Date().toISOString();
+    }
     saveBtn.disabled = true;
     saveBtn.textContent = 'Saving...';
-    const editId = document.getElementById('n-edit-id').value;
     let error;
     if (editId) {
       // Editing an existing note - never touch staff_id here, so admins correcting
@@ -7610,12 +7751,21 @@ const TRAINING_MODULES = [
     closeModal('note-modal');
     showToast('Note saved');
     loadNotes();
+    if (currentRole === 'care_staff' && !editId) {
+      const st = carerVisitState();
+      if (st.kind === 'open' && normPersonName(st.shift.client_name) === normPersonName(payload.resident_name)
+          && confirm(`Note saved.\n\nAre you finishing your visit with ${st.shift.client_name}? Press OK to clock out now.`)) {
+        handleClockOut(st.shift.id, null, true);
+      }
+    }
   }
 
   async function editNote(id) {
     const { data: n } = await db.from('daily_notes').select('*').eq('id', id).single();
     if (!n) return;
     document.getElementById('n-edit-id').value = id;
+    document.getElementById('n-edit-reason').value = '';
+    document.getElementById('n-edit-reason-row').style.display = '';
     document.getElementById('n-date').value = n.note_date || '';
     document.getElementById('n-time').value = n.note_time || '';
     document.getElementById('n-resident').value = n.resident_name || '';
@@ -7630,9 +7780,80 @@ const TRAINING_MODULES = [
   }
 
   async function deleteNote(id) {
-    if (!confirm('Delete this note?')) return;
-    await db.from('daily_notes').delete().eq('id', id);
+    if (!confirm('Delete this note?\n\nA copy is kept in the client\'s change history, which managers can see.')) return;
+    const { error } = await db.from('daily_notes').delete().eq('id', id);
+    if (error) { showToast('Could not delete: ' + error.message, true); return; }
     loadNotes();
+  }
+
+  // ── CHANGE HISTORY (admin only, read-only, append-only in the database) ──
+  const HISTORY_FIELD_LABELS = {
+    note: 'Note', note_date: 'Date', note_time: 'Time', resident_name: 'Client name', resident_id: 'Linked client',
+    categories: 'Categories', staff_name: 'Staff member', share_with_family: 'Shared with family',
+    first_name: 'First name', last_name: 'Last name', status: 'Status', task_outcomes: 'Agreed tasks & outcomes',
+    risk_assessments: 'Risk assessments', care_plan_signoff: 'Care plan sign-off', consent_form: 'Consent form',
+    review_date: 'Next review date', key_safe_code: 'Key safe code', dnr_status: 'DNACPR status'
+  };
+  let _historyPrintTitle = '';
+  function historyLabel(k) { return HISTORY_FIELD_LABELS[k] || k.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()); }
+  function historyValue(v) {
+    if (v === null || v === undefined || v === '') return '<em style="color:var(--muted);">(blank)</em>';
+    if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+    if (Array.isArray(v) && v.every(x => typeof x !== 'object')) return emEsc(v.join(', '));
+    const text = typeof v === 'object' ? JSON.stringify(v, null, 1) : String(v);
+    return emEsc(text.length > 1500 ? text.slice(0, 1500) + '…' : text).replace(/\n/g, '<br>');
+  }
+
+  async function openRecordHistory(table, recordId, title) {
+    if (currentRole !== 'admin') { showToast('Only admins can view change history.', true); return; }
+    if (!recordId) return;
+    _historyPrintTitle = title || 'Change history';
+    document.getElementById('history-modal-title').textContent = '🕘 ' + _historyPrintTitle;
+    const el = document.getElementById('history-modal-list');
+    el.innerHTML = '<div class="loading">Loading...</div>';
+    openModal('history-modal');
+    const queries = [db.from('record_history').select('*').eq('table_name', table).eq('record_id', recordId).order('changed_at', { ascending: false })];
+    // For a client, also show any of their daily notes that were deleted
+    if (table === 'residents') queries.push(db.from('record_history').select('*').eq('table_name', 'daily_notes').eq('action', 'deleted').eq('old_values->>resident_id', recordId).order('changed_at', { ascending: false }));
+    const results = await Promise.all(queries);
+    const err = results.find(r => r.error);
+    if (err) { el.innerHTML = `<p style="color:var(--red);">Could not load history: ${emEsc(err.error.message)}</p>`; return; }
+    const rows = results.flatMap(r => r.data || []).sort((a, b) => b.changed_at.localeCompare(a.changed_at));
+    if (!rows.length) { el.innerHTML = '<p style="font-size:13px;color:var(--muted);">No changes recorded yet. History is kept from 4 December 2026 onwards.</p>'; return; }
+    el.innerHTML = rows.map(h => {
+      const who = emEsc(h.changed_by_name || 'Unknown user');
+      const when = formatDateTime(h.changed_at);
+      if (h.action === 'deleted') {
+        const o = h.old_values || {};
+        const what = h.table_name === 'daily_notes'
+          ? `Daily note deleted (written ${emEsc(o.note_date || '')} by ${emEsc(o.staff_name || '—')})`
+          : 'Record deleted';
+        return `<div class="history-entry" style="border:1px solid var(--border);border-left:4px solid var(--red);border-radius:10px;padding:10px 12px;margin-bottom:10px;">
+          <div style="font-size:13px;"><strong>${what}</strong></div>
+          <div style="font-size:12px;color:var(--muted);margin:2px 0 6px;">${when} · ${who}</div>
+          ${o.note ? `<div style="font-size:13px;background:var(--bg, #f7f7f7);border-radius:8px;padding:8px;">${historyValue(o.note)}</div>` : ''}
+        </div>`;
+      }
+      const fields = (h.changed_fields || []).map(k => `
+        <tr><td style="vertical-align:top;font-weight:600;padding:4px 8px 4px 0;white-space:nowrap;">${emEsc(historyLabel(k))}</td>
+          <td style="vertical-align:top;padding:4px 8px;background:#fdecec;border-radius:6px;">${historyValue((h.old_values || {})[k])}</td>
+          <td style="vertical-align:top;padding:4px 4px;">→</td>
+          <td style="vertical-align:top;padding:4px 8px;background:#e8f6ee;border-radius:6px;">${historyValue((h.new_values || {})[k])}</td></tr>`).join('');
+      return `<div class="history-entry" style="border:1px solid var(--border);border-left:4px solid var(--amber, #e0a100);border-radius:10px;padding:10px 12px;margin-bottom:10px;">
+        <div style="font-size:13px;"><strong>Edited</strong>${h.reason ? ` — reason: <em>${emEsc(h.reason)}</em>` : ''}</div>
+        <div style="font-size:12px;color:var(--muted);margin:2px 0 6px;">${when} · ${who}</div>
+        <div style="overflow-x:auto;"><table style="font-size:12px;border-collapse:separate;border-spacing:0 4px;width:100%;">
+          <tr style="color:var(--muted);"><td></td><td style="padding:0 8px;">Before</td><td></td><td style="padding:0 8px;">After</td></tr>${fields}</table></div>
+      </div>`;
+    }).join('');
+  }
+
+  function printRecordHistory() {
+    const body = document.getElementById('history-modal-list').innerHTML;
+    const w = window.open('', '_blank');
+    if (!w) { showToast('Allow pop-ups to print.', true); return; }
+    w.document.write(`<!DOCTYPE html><html><head><title>${emEsc(_historyPrintTitle)}</title><style>body{font-family:Arial,sans-serif;font-size:12px;margin:24px;} .history-entry{page-break-inside:avoid;}</style></head><body><h2>Change history — ${emEsc(_historyPrintTitle)}</h2><p>Printed ${new Date().toLocaleString('en-GB')} · Edge Homecare Services</p>${body}</body></html>`);
+    w.document.close(); w.focus(); w.print();
   }
 
   // ── DOCUMENTS ──
@@ -7754,7 +7975,7 @@ const TRAINING_MODULES = [
 
     // ── Pull live data from Supabase ──
     const [residents, staff, incidents, notes, docs, gPolicies, gAudits, gActions, gComplaints, gSafeguarding, gRisks, gSupervisions, gMedAudits, gMeetings, gKpis, gCompliments] = await Promise.all([
-      db.from('residents').select('id, status', { count: 'exact' }),
+      db.from('residents').select('id, status', { count: 'exact' }).neq('status', 'archived'),
       db.from('staff').select('id, dbs_expiry_date, status', { count: 'exact' }),
       db.from('incidents').select('id, status, severity', { count: 'exact' }),
       db.from('daily_notes').select('id', { count: 'exact' }),
@@ -7985,7 +8206,7 @@ const TRAINING_MODULES = [
     // ── FETCH LIVE DATA ──
     const [staff, residents, incidents, notes, govActionsRes, govPoliciesRes, govSupervisionsRes, govMedAuditsRes, govKpisRes, shifts] = await Promise.all([
       db.from('staff').select('first_name, last_name, dbs_expiry_date, status'),
-      db.from('residents').select('id, first_name, last_name, status'),
+      db.from('residents').select('id, first_name, last_name, status').neq('status', 'archived'),
       db.from('incidents').select('id, status, severity, incident_date'),
       db.from('daily_notes').select('id, created_at').gte('created_at', today.toISOString()),
       db.from('governance_actions').select('*'),
@@ -8626,12 +8847,19 @@ const TRAINING_MODULES = [
     const dateFmt = d => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
     labelEl.textContent = (isToday ? 'Today — ' : '') + dateFmt(dateStr);
 
-    const { data, error } = await db.from('rota_shifts')
+    let { data, error } = await db.from('rota_shifts')
       .select('*')
       .eq('shift_date', dateStr)
       .order('start_time');
     if (error) { el.innerHTML = `<p style="color:var(--red);">Could not load your rota: ${error.message}</p>`; return; }
-    if (!data || !data.length) { el.innerHTML = '<p style="color:var(--muted);">No shifts scheduled for this day.</p>'; return; }
+    if (isToday) {
+      // Night shifts that started yesterday and haven't been clocked out yet
+      const y = new Date(); y.setDate(y.getDate() - 1);
+      const { data: open } = await db.from('rota_shifts').select('*').eq('shift_date', localISODate(y))
+        .not('clock_in_time', 'is', null).is('clock_out_time', null).neq('status', 'cancelled');
+      if (open && open.length) data = [...open.map(o => ({ ...o, _fromYesterday: true })), ...(data || [])];
+    }
+    if (!data || !data.length) { el.innerHTML = '<p style="color:var(--muted);">No visits on your rota for this day. If you think that\'s wrong, call the office — they need to add you to the rota before you can clock in.</p>'; return; }
 
     el.innerHTML = data.map(s => {
       const fmtTime = t => t ? new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
@@ -8639,12 +8867,12 @@ const TRAINING_MODULES = [
       if (s.status !== 'cancelled') {
         if (!s.clock_in_time) {
           clockSection = isToday
-            ? `<button class="btn btn-primary" style="margin-top:10px;width:100%;" onclick="handleClockIn('${s.id}', this)">📍 Clock In</button>`
+            ? `<button class="btn btn-primary" style="margin-top:10px;width:100%;padding:14px;font-size:16px;background:#16a34a;" onclick="handleClockIn('${s.id}', this)">🟢 Clock In</button>`
             : '';
         } else if (!s.clock_out_time) {
           clockSection = `
             <div style="margin-top:10px;padding:8px 12px;background:#f0fdf9;border-radius:8px;font-size:13px;color:var(--teal);">✅ Clocked in at ${fmtTime(s.clock_in_time)}${s.clock_in_lat ? ' 📍' : ''}</div>
-            ${isToday ? `<button class="btn btn-primary" style="margin-top:8px;width:100%;" onclick="handleClockOut('${s.id}', this)">📍 Clock Out</button>` : ''}
+            <button class="btn btn-danger" style="margin-top:8px;width:100%;padding:14px;font-size:16px;" onclick="handleClockOut('${s.id}', this)">🔴 Clock Out</button>
           `;
         } else {
           clockSection = `
@@ -8658,7 +8886,7 @@ const TRAINING_MODULES = [
       <div style="padding:12px 16px;border:1px solid var(--border);border-radius:10px;margin-bottom:8px;${s.status === 'cancelled' ? 'opacity:0.5;text-decoration:line-through;' : ''}">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <div>
-            <strong>${s.client_name || 'No client set'}</strong>
+            <strong>${emEsc(s.client_name || 'No client set')}</strong>${s._fromYesterday ? ' <span class="badge badge-amber">Started yesterday</span>' : ''}
             <div style="font-size:12px;color:var(--muted);">${s.visit_type || ''}</div>
             ${s.notes ? `<div style="font-size:12px;color:var(--muted);margin-top:4px;">📝 ${s.notes}</div>` : ''}
           </div>
@@ -8686,32 +8914,121 @@ const TRAINING_MODULES = [
     });
   }
 
+  // ── One-time "how to clock in" screen for carers ──
+  function showClockWelcomeOnce() {
+    let seen = false;
+    try { seen = localStorage.getItem('sc_clock_welcome_v1') === '1'; } catch (e) {}
+    if (!seen) openModal('clock-welcome-modal');
+  }
+  function closeClockWelcome() {
+    try { localStorage.setItem('sc_clock_welcome_v1', '1'); } catch (e) {}
+    closeModal('clock-welcome-modal');
+  }
+
+  // ── CARER VISIT BANNER: always-visible prompt to clock in / out ──
+  let _carerShifts = [];
+  let _carerBannerTimer = null;
+  function shiftMinutes(t) { if (!t) return null; const [h, m] = t.split(':').map(Number); return h * 60 + m; }
+
+  // Works out what the carer should be doing right now
+  function carerVisitState() {
+    const now = new Date();
+    const today = localISODate(now);
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const live = _carerShifts.filter(s => s.status !== 'cancelled' && !/day off|annual leave|sick/i.test(s.visit_type || ''));
+    const open = live.find(s => s.clock_in_time && !s.clock_out_time);
+    if (open) return { kind: 'open', shift: open };
+    const todays = live.filter(s => s.shift_date === today && !s.clock_in_time && s.start_time)
+      .sort((a, b) => a.start_time.localeCompare(b.start_time));
+    // Due now: from 15 minutes before the start until the planned end
+    const due = todays.find(s => {
+      const st = shiftMinutes(s.start_time), en = shiftMinutes(s.end_time);
+      const endMin = en === null ? st + 60 : (en <= st ? en + 1440 : en);
+      return nowMin >= st - 15 && nowMin <= endMin;
+    });
+    if (due) return { kind: 'due', shift: due, late: nowMin - shiftMinutes(due.start_time) };
+    const next = todays.find(s => shiftMinutes(s.start_time) > nowMin);
+    if (next) return { kind: 'next', shift: next };
+    return { kind: 'none' };
+  }
+
+  async function refreshCarerVisitBanner() {
+    const el = document.getElementById('carer-visit-banner');
+    if (!el) return;
+    if (currentRole !== 'care_staff' || !currentStaffId) { el.style.display = 'none'; return; }
+    const y = new Date(); y.setDate(y.getDate() - 1);
+    const { data, error } = await db.from('rota_shifts').select('*')
+      .gte('shift_date', localISODate(y)).lte('shift_date', localISODate(new Date())).order('start_time');
+    if (error) return;
+    _carerShifts = data || [];
+    const st = carerVisitState();
+    const name = s => emEsc(s.client_name || 'your client');
+    const time = t => (t || '').slice(0, 5);
+    const box = (bg, border, html) => `<div style="background:${bg};border:2px solid ${border};border-radius:14px;padding:14px 16px;margin-bottom:16px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;">${html}</div>`;
+    let html = '';
+    if (st.kind === 'open') {
+      const since = new Date(st.shift.clock_in_time).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+      html = box('#ecfdf5', '#16a34a', `<div><div style="font-weight:700;font-size:16px;">🟢 You're on a visit with ${name(st.shift)}</div><div style="font-size:13px;color:var(--muted);">Clocked in at ${since}${st.shift.end_time ? ' · due to finish ' + time(st.shift.end_time) : ''}</div></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-cancel" style="padding:12px 16px;" onclick="startNoteForShift('${st.shift.id}')">✍️ Daily note</button>
+        <button class="btn btn-danger" style="padding:12px 20px;font-size:16px;" onclick="handleClockOut('${st.shift.id}', this)">🔴 Clock Out</button></div>`);
+    } else if (st.kind === 'due') {
+      const late = st.late > 10;
+      html = box(late ? '#fef2f2' : '#fffbeb', late ? '#dc2626' : '#f59e0b', `<div><div style="font-weight:700;font-size:16px;">${late ? '⚠️ You haven\'t clocked in' : '⏰ Time to clock in'}</div><div style="font-size:13px;color:var(--muted);">${time(st.shift.start_time)}${st.shift.end_time ? '–' + time(st.shift.end_time) : ''} visit with ${name(st.shift)}${late ? ` · started ${st.late} min ago` : ''}</div></div>
+        <button class="btn btn-primary" style="padding:12px 22px;font-size:16px;background:#16a34a;" onclick="handleClockIn('${st.shift.id}', this)">🟢 Clock In</button>`);
+    } else if (st.kind === 'next') {
+      html = box('#f8fafc', 'var(--border)', `<div style="font-size:14px;">🕒 Next visit: <strong>${name(st.shift)}</strong> at <strong>${time(st.shift.start_time)}</strong></div>`);
+    }
+    if (!html) html = box('#f8fafc', 'var(--border)', `<div style="font-size:14px;">⏱️ No more visits on your rota today. <a href="#" onclick="showPage('my-rota');return false;">See my visits</a></div>`);
+    el.innerHTML = html;
+    el.style.display = '';
+    // Gentle reminder sound/vibration the first time a visit becomes due while the app is open
+    if (st.kind === 'due' && window._lastDueAlert !== st.shift.id) {
+      window._lastDueAlert = st.shift.id;
+      try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {}
+    }
+    if (!_carerBannerTimer) _carerBannerTimer = setInterval(() => { if (currentRole === 'care_staff' && !document.hidden) refreshCarerVisitBanner(); }, 60000);
+  }
+  // Re-check as soon as the carer comes back to the app (e.g. unlocks their phone)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && currentRole === 'care_staff') refreshCarerVisitBanner(); });
+
+  // Opens the daily note form already set to the visit's client
+  function startNoteForShift(shiftId) {
+    const sh = _carerShifts.find(x => x.id === shiftId);
+    showPage('daily-notes');
+    openNewNoteModal();
+    if (sh && sh.client_name) { document.getElementById('n-resident').value = sh.client_name; try { noteResidentChanged(); } catch (e) {} }
+  }
+
   async function handleClockIn(shiftId, btn) {
-    btn.disabled = true;
-    btn.textContent = 'Getting your location...';
+    if (btn) { btn.disabled = true; btn.textContent = 'Clocking in...'; }
     const loc = await getLocationSafely();
     const { error } = await db.from('rota_shifts').update({
       clock_in_time: new Date().toISOString(),
       clock_in_lat: loc ? loc.lat : null,
       clock_in_lng: loc ? loc.lng : null,
     }).eq('id', shiftId);
-    if (error) { alert('Could not clock in: ' + error.message); btn.disabled = false; btn.textContent = '📍 Clock In'; return; }
-    if (!loc) { alert('Clocked in, but your location could not be captured (check location permissions if this keeps happening).'); }
-    loadMyRota();
+    if (error) { showToast('Could not clock in: ' + error.message, true); if (btn) { btn.disabled = false; btn.textContent = '🟢 Clock In'; } return false; }
+    showToast(loc ? 'Clocked in ✓' : 'Clocked in ✓ (location not captured — please allow location for SimplifyCare)', !loc);
+    if (document.getElementById('page-my-rota').classList.contains('active')) loadMyRota();
+    refreshCarerVisitBanner();
+    return true;
   }
 
-  async function handleClockOut(shiftId, btn) {
-    btn.disabled = true;
-    btn.textContent = 'Getting your location...';
+  async function handleClockOut(shiftId, btn, skipConfirm) {
+    const sh = (_carerShifts || []).concat(_myRotaShifts || []).find(x => x.id === shiftId);
+    if (!skipConfirm && !confirm(`Clock out of your visit${sh && sh.client_name ? ' with ' + sh.client_name : ''} now?`)) return false;
+    if (btn) { btn.disabled = true; btn.textContent = 'Clocking out...'; }
     const loc = await getLocationSafely();
     const { error } = await db.from('rota_shifts').update({
       clock_out_time: new Date().toISOString(),
       clock_out_lat: loc ? loc.lat : null,
       clock_out_lng: loc ? loc.lng : null,
     }).eq('id', shiftId);
-    if (error) { alert('Could not clock out: ' + error.message); btn.disabled = false; btn.textContent = '📍 Clock Out'; return; }
-    if (!loc) { alert('Clocked out, but your location could not be captured (check location permissions if this keeps happening).'); }
-    loadMyRota();
+    if (error) { showToast('Could not clock out: ' + error.message, true); if (btn) { btn.disabled = false; btn.textContent = '🔴 Clock Out'; } return false; }
+    showToast('Clocked out ✓');
+    if (document.getElementById('page-my-rota').classList.contains('active')) loadMyRota();
+    refreshCarerVisitBanner();
+    return true;
   }
 
   // ── MY TRAINING (care staff) ──
@@ -9112,6 +9429,331 @@ const TRAINING_MODULES = [
     }).join('');
   }
 
+
+  // ── PASTE SHIFTS (bulk add from Findmyshift / Excel / text) ──
+  let _psRows = [], _psStaff = [], _psClients = [];
+  function openPasteShifts() {
+    document.getElementById('ps-text').value = '';
+    document.getElementById('ps-default-date').value = localISODate(rotaCurrentDate || new Date());
+    document.getElementById('ps-preview').innerHTML = '';
+    document.getElementById('ps-save-btn').style.display = 'none';
+    _psRows = [];
+    openModal('paste-shifts-modal');
+    setTimeout(() => document.getElementById('ps-text').focus(), 50);
+  }
+
+  // Split pasted text into rows of cells. Handles tabs (Excel/Findmyshift/Word tables),
+  // quoted cells containing line breaks, CSV, or plain lines.
+  function psSplitTable(text) {
+    text = text.replace(/\r\n?/g, '\n');
+    const delim = text.includes('\t') ? '\t' : (/^[^\n]*,[^\n]*,[^\n]*$/m.test(text) && !/\d{1,2}:\d{2}\s*,/.test(text) ? ',' : null);
+    if (!delim) return text.split('\n').map(l => [l.trim()]).filter(r => r[0]);
+    const rows = []; let row = [], cell = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) {
+        if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+        else if (c === '"') q = false;
+        else cell += c;
+      } else if (c === '"' && cell === '') q = true;
+      else if (c === delim) { row.push(cell.trim()); cell = ''; }
+      else if (c === '\n') { row.push(cell.trim()); rows.push(row); row = []; cell = ''; }
+      else cell += c;
+    }
+    row.push(cell.trim()); rows.push(row);
+    return rows.filter(r => r.some(c => c));
+  }
+
+  function psTime(t) {
+    if (!t) return null;
+    t = String(t).trim().toLowerCase().replace(/\s+/g, '');
+    let m = t.match(/^(\d{1,2})(?:[:.](\d{2}))?(am|pm)?$/) || t.match(/^(\d{2})(\d{2})(am|pm)?$/);
+    if (!m) return null;
+    let h = +m[1], min = +(m[2] || 0);
+    if (m[3] === 'pm' && h < 12) h += 12;
+    if (m[3] === 'am' && h === 12) h = 0;
+    if (h > 23 || min > 59) return null;
+    if (!m[2] && !m[3] && h > 0 && h < 7 && t.length <= 2) return null; // a bare "3" is too ambiguous
+    return String(h).padStart(2, '0') + ':' + String(min).padStart(2, '0');
+  }
+
+  // Finds "08:00-09:30", "8am - 9.30am", "0800 to 0930" etc. Returns {start, end, rest}
+  function psTimeRange(text) {
+    const re = /(?<![\d\/.:-])(\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?|\d{4})\s*(?:-|–|—|to)\s*(\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?|\d{4})(?![\d\/])/gi;
+    for (const m of String(text).matchAll(re)) {
+      let a = m[1], b = m[2];
+      const sufB = (b.match(/am|pm/i) || [''])[0];
+      if (sufB && !/am|pm/i.test(a)) {
+        const tryA = psTime(a + sufB);
+        if (tryA && psTime(b) && tryA <= psTime(b)) a = a + sufB;
+      }
+      const start = psTime(a), end = psTime(b);
+      if (start && end) return { start, end, rest: (text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length)).trim() };
+    }
+    return null;
+  }
+
+  const PS_MONTHS = { jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,sept:8,oct:9,nov:10,dec:11 };
+  const PS_DAYS = { mon:1,tue:2,tues:2,wed:3,thu:4,thur:4,thurs:4,fri:5,sat:6,sun:0 };
+  function psIso(y, mo, d) {
+    const dt = new Date(y, mo, d);
+    if (dt.getMonth() !== mo || dt.getDate() !== d) return null;
+    return localISODate(dt);
+  }
+  // Pick the year (and month, if missing) that puts the date nearest the reference date
+  function psNearest(mo, d, ref) {
+    let best = null;
+    const months = mo === null ? [ref.getMonth() - 1, ref.getMonth(), ref.getMonth() + 1] : [mo];
+    for (const y of [ref.getFullYear() - 1, ref.getFullYear(), ref.getFullYear() + 1]) for (const mm of months) {
+      const dt = new Date(y, mm, d);
+      if (dt.getDate() !== d) continue;
+      const diff = Math.abs(dt - ref);
+      if (!best || diff < best.diff) best = { diff, iso: localISODate(dt) };
+    }
+    return best ? best.iso : null;
+  }
+  // Returns {iso, rest} for the first date found in text, or null
+  function psDate(text, ref) {
+    const t = String(text);
+    let m = t.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/);
+    if (m) { const iso = psIso(+m[1], +m[2] - 1, +m[3]); if (iso) return { iso, rest: t.replace(m[0], ' ').trim() }; }
+    m = t.match(/\b(\d{1,2})[\/.-](\d{1,2})(?:[\/.-](\d{2,4}))?\b/);
+    if (m && !/:/.test(t.slice(m.index - 1, m.index))) {
+      const d = +m[1], mo = +m[2] - 1;
+      if (mo >= 0 && mo < 12 && d >= 1 && d <= 31) {
+        const iso = m[3] ? psIso(m[3].length === 2 ? 2000 + +m[3] : +m[3], mo, d) : psNearest(mo, d, ref);
+        if (iso) return { iso, rest: t.replace(m[0], ' ').trim() };
+      }
+    }
+    m = t.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?(?:\s+(\d{4}))?\b/i);
+    if (m) { const mo = PS_MONTHS[m[2].toLowerCase()]; const iso = m[3] ? psIso(+m[3], mo, +m[1]) : psNearest(mo, +m[1], ref); if (iso) return { iso, rest: t.replace(m[0], ' ').trim() }; }
+    m = t.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/i);
+    if (m) { const mo = PS_MONTHS[m[1].toLowerCase()]; const iso = m[3] ? psIso(+m[3], mo, +m[2]) : psNearest(mo, +m[2], ref); if (iso) return { iso, rest: t.replace(m[0], ' ').trim() }; }
+    return null;
+  }
+  // Header cell for a day column: full date, "Mon 7th", or just "Monday"
+  function psHeaderDate(cell, ref) {
+    const full = psDate(cell, ref);
+    if (full) return full.iso;
+    const day = String(cell).toLowerCase().match(/\b(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)[a-z]*\b/);
+    const num = String(cell).match(/\b(\d{1,2})(?:st|nd|rd|th)?\b/);
+    if (num && day) return psNearest(null, +num[1], ref);
+    if (day) {
+      const monday = new Date(ref); monday.setDate(ref.getDate() - ((ref.getDay() + 6) % 7));
+      const dt = new Date(monday); dt.setDate(monday.getDate() + ((PS_DAYS[day[1]] + 6) % 7));
+      return localISODate(dt);
+    }
+    return null;
+  }
+
+  // Match free text to a known person. Returns {item, how} or null.
+  function psMatch(text, list) {
+    const n = normPersonName(text);
+    if (!n) return null;
+    let hits = list.filter(x => x.norm === n);
+    if (hits.length === 1) return { item: hits[0], how: 'exact' };
+    hits = list.filter(x => x.norm && (' ' + n + ' ').includes(' ' + x.norm + ' '));
+    if (hits.length) { hits.sort((a, b) => b.norm.length - a.norm.length); return { item: hits[0], how: 'contains' }; }
+    const parts = n.split(' ');
+    if (parts.length >= 2) {
+      hits = list.filter(x => x.first === parts[0] && x.last === parts[parts.length - 1]);
+      if (hits.length === 1) return { item: hits[0], how: 'first+last' };
+    }
+    hits = list.filter(x => x.first === n || (x.preferred && x.preferred === n));
+    if (hits.length === 1) return { item: hits[0], how: 'first name only' };
+    return null;
+  }
+  function psPerson(full, preferred) {
+    const norm = normPersonName(full);
+    const parts = norm.split(' ');
+    return { name: String(full).trim(), norm, first: parts[0], last: parts[parts.length - 1], preferred: preferred ? normPersonName(preferred) : '' };
+  }
+
+  async function checkPastedShifts() {
+    const text = document.getElementById('ps-text').value;
+    const prev = document.getElementById('ps-preview');
+    if (!text.trim()) { showToast('Paste some shifts first.', true); return; }
+    const refIso = document.getElementById('ps-default-date').value || localISODate(new Date());
+    const ref = new Date(refIso + 'T12:00:00');
+    prev.innerHTML = '<div class="loading">Checking...</div>';
+
+    const [staffRes, clientRes] = await Promise.all([
+      db.from('staff').select('id, full_name, first_name, last_name, preferred_name, status'),
+      db.from('residents').select('id, first_name, last_name, preferred_name, status').neq('status', 'archived'),
+    ]);
+    if (staffRes.error || clientRes.error) { prev.innerHTML = `<p style="color:var(--red);">Could not load staff/clients: ${emEsc((staffRes.error || clientRes.error).message)}</p>`; return; }
+    _psStaff = (staffRes.data || []).filter(s => !/inactive|left/i.test(s.status || ''))
+      .map(s => ({ ...psPerson(s.full_name || `${s.first_name || ''} ${s.last_name || ''}`, s.preferred_name), id: s.id }));
+    _psClients = (clientRes.data || []).map(c => ({ ...psPerson(`${c.first_name || ''} ${c.last_name || ''}`, c.preferred_name), id: c.id }));
+
+    const table = psSplitTable(text);
+    const raw = []; // {date, staffText, clientText, start, end, source}
+    let skipped = 0;
+
+    // Mode 1: grid (days across the top)
+    const header = table[0] || [];
+    const headerDates = header.map(c => psHeaderDate(c, ref));
+    const dateCols = headerDates.filter(Boolean).length;
+    if (table.length > 1 && header.length > 2 && dateCols >= 2) {
+      for (const row of table.slice(1)) {
+        const staffText = row[0];
+        for (let c = 1; c < row.length; c++) {
+          if (!headerDates[c] || !row[c]) continue;
+          // A cell can hold several shifts, one per line (or separated by ; or ,)
+          const pieces = row[c].split(/\n|;|(?<=\d)\s*,\s*(?=\d)/).map(x => x.trim()).filter(Boolean);
+          let lastClient = '';
+          for (const piece of pieces) {
+            const tr = psTimeRange(piece);
+            if (!tr) { if (!/\d/.test(piece)) lastClient = piece; else skipped++; continue; }
+            raw.push({ date: headerDates[c], staffText, clientText: tr.rest.replace(/^[@\-–:|,]+|[@\-–:|,]+$/g, '').trim() || lastClient, start: tr.start, end: tr.end, source: piece });
+          }
+        }
+      }
+    } else {
+      // Mode 2: table with a header row
+      const hl = header.map(h => String(h).toLowerCase());
+      const col = re => hl.findIndex(h => re.test(h));
+      const hasHeader = header.length > 1 && hl.some(h => /date|staff|employee|carer|worker|client|service user|resident|customer|start|finish|end/.test(h));
+      const idx = hasHeader ? {
+        date: col(/date|day/), staff: col(/staff|employee|carer|worker|^name$|team member/),
+        client: col(/client|service user|resident|customer|location|site/),
+        start: col(/start|from|^in$/), end: col(/end|finish|^to$|^out$/), time: col(/time|shift|hours/)
+      } : null;
+      for (const row of hasHeader ? table.slice(1) : table) {
+        const line = row.join(' | ');
+        let date = null, start = null, end = null, staffText = '', clientText = '', rest = line;
+        if (idx) {
+          if (idx.date >= 0) { const d = psDate(row[idx.date], ref) || (psHeaderDate(row[idx.date], ref) ? { iso: psHeaderDate(row[idx.date], ref) } : null); if (d) date = d.iso; }
+          if (idx.start >= 0 && idx.end >= 0) { start = psTime(row[idx.start]); end = psTime(row[idx.end]); }
+          if ((!start || !end) && idx.time >= 0) { const tr = psTimeRange(row[idx.time]); if (tr) { start = tr.start; end = tr.end; } }
+          if (idx.staff >= 0) staffText = row[idx.staff] || '';
+          if (idx.client >= 0) clientText = row[idx.client] || '';
+        }
+        // Fill any gaps by reading the whole line
+        if (!date) { const d = psDate(rest, ref); if (d) { date = d.iso; rest = d.rest; } }
+        if (!start || !end) {
+          const tr = psTimeRange(rest);
+          if (tr) { start = tr.start; end = tr.end; rest = tr.rest; }
+          else { const times = row.map(psTime).filter(Boolean); if (times.length >= 2) { start = times[0]; end = times[1]; } }
+        }
+        if (!staffText || !clientText) {
+          const cells = row.filter(c => c && !psTime(c) && !psDate(c, ref) && !psTimeRange(c) && !/^[\d.:\s-]+$/.test(c));
+          const pool = cells.length > 1 ? cells : [rest.replace(/\|/g, ' ')];
+          if (!staffText) { const sm = pool.map(c => ({ c, m: psMatch(c, _psStaff) })).find(x => x.m); staffText = sm ? (cells.length > 1 ? sm.c : sm.m.item.name) : (cells[0] || ''); }
+          if (!clientText) {
+            const cm = pool.map(c => ({ c, m: psMatch(c.replace(new RegExp(staffText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), ' '), _psClients) })).find(x => x.m);
+            clientText = cm ? cm.m.item.name : (cells.length > 1 ? (cells.find(c => c !== staffText) || '') : '');
+          }
+        }
+        if (!staffText && rest) {
+          // Unknown staff name in a plain line: whatever is left once the client's name is taken out
+          let left = rest.replace(/\|/g, ' ');
+          if (clientText) left = left.replace(new RegExp(clientText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), ' ');
+          staffText = left.replace(/\s+/g, ' ').trim();
+        }
+        if (!start && !end && !date && !staffText) { skipped++; continue; }
+        raw.push({ date: date || refIso, dateGuessed: !date, staffText, clientText, start, end, source: line });
+      }
+    }
+
+    // Validate and match
+    _psRows = raw.map(r => {
+      const sm = psMatch(r.staffText, _psStaff);
+      const cm = r.clientText ? psMatch(r.clientText, _psClients) : null;
+      const issues = [], warnings = [];
+      if (!r.start || !r.end) issues.push('No start/end time found');
+      if (!r.staffText) issues.push('No staff name found');
+      if (r.staffText && !sm) warnings.push(`Staff "${r.staffText}" not found — won't appear on their My Rota`);
+      if (sm && sm.how === 'first name only') warnings.push(`Staff matched by first name or preferred name only — check it's the right person`);
+      if (r.clientText && !cm) warnings.push(`Client "${r.clientText}" not on client list`);
+      if (!r.clientText) warnings.push('No client');
+      if (r.dateGuessed) warnings.push('No date in row — using the date above');
+      let hours = null;
+      if (r.start && r.end) {
+        const [sh, smn] = r.start.split(':').map(Number), [eh, emn] = r.end.split(':').map(Number);
+        hours = Math.round(((eh * 60 + emn) - (sh * 60 + smn)) / 60 * 100) / 100;
+        if (hours <= 0) hours += 24;
+      }
+      return { ...r, staff: sm ? sm.item : null, client: cm ? cm.item : null, hours, issues, warnings, duplicate: false };
+    });
+
+    // Duplicates: already on the rota, or pasted twice
+    const valid = _psRows.filter(r => !r.issues.length);
+    if (valid.length) {
+      const dates = valid.map(r => r.date).sort();
+      const { data: existing } = await db.from('rota_shifts').select('shift_date, staff_name, staff_id, client_name, start_time').gte('shift_date', dates[0]).lte('shift_date', dates[dates.length - 1]);
+      const keys = new Set((existing || []).map(e => `${e.shift_date}|${e.staff_id || normPersonName(e.staff_name)}|${normPersonName(e.client_name)}|${String(e.start_time || '').slice(0, 5)}`));
+      for (const r of valid) {
+        const key = `${r.date}|${r.staff ? r.staff.id : normPersonName(r.staffText)}|${normPersonName(r.client ? r.client.name : r.clientText)}|${r.start}`;
+        if (keys.has(key)) r.duplicate = true; else keys.add(key);
+      }
+    }
+    psRenderPreview(skipped);
+  }
+
+  function psRenderPreview(skipped) {
+    const prev = document.getElementById('ps-preview');
+    if (!_psRows.length) {
+      prev.innerHTML = '<p style="color:var(--red);font-size:13px;">No shifts found in what you pasted. Check it includes start and end times (e.g. 08:00-09:30).</p>';
+      document.getElementById('ps-save-btn').style.display = 'none';
+      return;
+    }
+    const ok = _psRows.filter(r => !r.issues.length && !r.duplicate).length;
+    const dup = _psRows.filter(r => r.duplicate).length, bad = _psRows.filter(r => r.issues.length).length;
+    prev.innerHTML = `
+      <div style="font-size:13px;margin-bottom:8px;"><strong>${_psRows.length}</strong> shift${_psRows.length === 1 ? '' : 's'} found ·
+        <span style="color:var(--green);">${ok} ready</span>${dup ? ` · <span style="color:var(--muted);">${dup} already on the rota (unticked)</span>` : ''}${bad ? ` · <span style="color:var(--red);">${bad} can't be added</span>` : ''}${skipped ? ` · ${skipped} line${skipped === 1 ? '' : 's'} ignored` : ''}</div>
+      <div class="table-wrap" style="max-height:340px;overflow:auto;"><table style="font-size:12px;">
+        <thead><tr><th><input type="checkbox" checked onchange="document.querySelectorAll('.ps-cb:not(:disabled)').forEach(c => c.checked = this.checked);psUpdateCount()" style="width:auto;"></th><th>Date</th><th>Staff</th><th>Client</th><th>Time</th><th>Hrs</th><th>Check</th></tr></thead>
+        <tbody>${_psRows.map((r, i) => `<tr style="${r.issues.length ? 'background:#fdecec;' : r.duplicate ? 'opacity:.55;' : ''}">
+          <td><input type="checkbox" class="ps-cb" data-i="${i}" ${r.issues.length ? 'disabled' : r.duplicate ? '' : 'checked'} onchange="psUpdateCount()" style="width:auto;"></td>
+          <td style="white-space:nowrap;">${r.date ? formatDate(r.date + 'T00:00:00') : '—'}</td>
+          <td>${emEsc(r.staff ? r.staff.name : r.staffText || '—')}</td>
+          <td>${emEsc(r.client ? r.client.name : r.clientText || '—')}</td>
+          <td style="white-space:nowrap;">${r.start || '?'}–${r.end || '?'}</td>
+          <td>${r.hours ?? '—'}</td>
+          <td style="font-size:11px;">${r.issues.length ? `<span style="color:var(--red);">✗ ${emEsc(r.issues.join('; '))}</span>` : r.duplicate ? 'Already on the rota' : r.warnings.length ? `<span style="color:#b07800;">⚠ ${emEsc(r.warnings.join('; '))}</span>` : '<span style="color:var(--green);">✓</span>'}</td>
+        </tr>`).join('')}</tbody></table></div>`;
+    psUpdateCount();
+  }
+
+  function psUpdateCount() {
+    const n = document.querySelectorAll('.ps-cb:checked').length;
+    const btn = document.getElementById('ps-save-btn');
+    btn.style.display = n ? '' : 'none';
+    btn.textContent = `Add ${n} shift${n === 1 ? '' : 's'}`;
+  }
+
+  async function savePastedShifts() {
+    const btn = document.getElementById('ps-save-btn');
+    if (btn.disabled) return;
+    const chosen = Array.from(document.querySelectorAll('.ps-cb:checked')).map(c => _psRows[+c.dataset.i]).filter(r => r && !r.issues.length);
+    if (!chosen.length) return;
+    const type = document.getElementById('ps-type').value;
+    const now = new Date().toISOString();
+    const rows = chosen.map(r => ({
+      shift_date: r.date,
+      staff_name: r.staff ? r.staff.name : r.staffText,
+      staff_id: r.staff ? r.staff.id : null,
+      client_name: r.client ? r.client.name : r.clientText,
+      visit_type: type,
+      start_time: r.start, end_time: r.end, hours: r.hours,
+      status: 'scheduled', notes: '', updated_at: now,
+    }));
+    btn.disabled = true; btn.textContent = 'Adding...';
+    let added = 0, error = null;
+    for (let i = 0; i < rows.length && !error; i += 200) {
+      ({ error } = await db.from('rota_shifts').insert(rows.slice(i, i + 200)));
+      if (!error) added += Math.min(200, rows.length - i);
+    }
+    btn.disabled = false;
+    if (error) { showToast(`Added ${added}, then stopped: ${error.message}`, true); psUpdateCount(); return; }
+    closeModal('paste-shifts-modal');
+    rotaCurrentDate = new Date(rows.map(r => r.shift_date).sort()[0] + 'T00:00:00');
+    await loadShifts();
+    showToast(`${added} shift${added === 1 ? '' : 's'} added to the rota`);
+  }
+
   // ── SHIFT CRUD ──
   function openShiftForDate(date, staff, client) {
     document.getElementById('sh-date').value = date;
@@ -9212,7 +9854,7 @@ const TRAINING_MODULES = [
 
   async function populateRotaDataLists() {
     const { data: staff } = await db.from('staff').select('first_name, last_name').order('last_name');
-    const { data: clients } = await db.from('residents').select('first_name, last_name').order('last_name');
+    const { data: clients } = await db.from('residents').select('first_name, last_name').neq('status', 'archived').order('last_name');
     const sl = document.getElementById('sh-staff-list');
     const cl = document.getElementById('sh-client-list');
     if (sl && staff) sl.innerHTML = staff.map(s => `<option value="${s.first_name} ${s.last_name}">`).join('');
@@ -9420,7 +10062,7 @@ const TRAINING_MODULES = [
   }
 
   async function populateVisitDataLists() {
-    const { data: clients } = await db.from('residents').select('first_name, last_name').order('last_name');
+    const { data: clients } = await db.from('residents').select('first_name, last_name').neq('status', 'archived').order('last_name');
     const { data: staff } = await db.from('staff').select('first_name, last_name').order('last_name');
     const cl = document.getElementById('v-client-list');
     const sl = document.getElementById('v-staff-list');
@@ -9699,7 +10341,7 @@ const TRAINING_MODULES = [
       db.from('residents').select('first_name,last_name,preferred_name,status'),
       db.from('staff').select('id,full_name,first_name,last_name,role,status')
     ]);
-    govResidentNames = (r.data || []).filter(x => !/discharg|deceas|inactive|ended/i.test(x.status || ''))
+    govResidentNames = (r.data || []).filter(x => !/discharg|deceas|inactive|ended|archiv/i.test(x.status || ''))
       .map(x => [x.first_name, x.last_name].filter(Boolean).join(' ')).filter(Boolean).sort();
     govStaffList = (s.data || []).filter(x => (x.status || 'active').toLowerCase() === 'active')
       .map(x => ({ ...x, name: x.full_name || [x.first_name, x.last_name].filter(Boolean).join(' ') }))
