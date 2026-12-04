@@ -5,6 +5,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SimplifyCare – Care Management Platform</title>
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#0d9488" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="SimplifyCare" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" href="/icon-192.png" />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=DM+Serif+Display&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
@@ -1001,6 +1009,7 @@
           <h1>⏱️ My Visits &amp; Clock In</h1>
           <p>Clock in when you arrive, clock out when you leave. Your visits for the day are below.</p>
         </div>
+<div id="push-card" class="card" style="margin-bottom:16px;display:none;"></div>
         <details class="card" style="margin-bottom:16px;" id="clock-howto">
           <summary style="cursor:pointer;font-weight:700;font-size:15px;">❓ How to clock in and out (3 steps)</summary>
           <div style="margin-top:12px;"><div style="display:grid;gap:10px;">
@@ -1923,6 +1932,7 @@
         <div style="display:flex;gap:12px;align-items:center;background:#fef2f2;border-radius:12px;padding:12px 14px;"><div style="font-size:28px;">🔴</div><div><strong>3. Leaving → tap Clock Out</strong><div style="font-size:13px;color:var(--muted);">After saving your note, the app asks if you're finishing — tap OK.</div></div></div>
       </div>
     <div style="font-size:12px;color:var(--muted);margin:14px 0 0;line-height:1.5;">📍 If your phone asks to use your location, tap <strong>Allow</strong>. It's only recorded at the moment you clock in or out.</div>
+    <div id="welcome-push" style="margin-top:14px;"></div>
     <div class="form-actions" style="margin-top:16px;">
       <button class="btn btn-primary" style="width:100%;padding:14px;font-size:16px;" onclick="closeClockWelcome()">Got it</button>
     </div>
@@ -3278,6 +3288,10 @@ const TRAINING_MODULES = [
   });
 
   async function handleLogout() {
+    try {
+      const sub = await currentPushSub();
+      if (sub) { await db.from('push_subscriptions').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); }
+    } catch (e) { console.warn('push unsubscribe:', e); }
     // 'local' only signs out this browser. The default ('global') also kills the
     // login on every other phone/tab, which left those screens open but silently
     // logged out, so saves failed with a row-level security error.
@@ -3337,6 +3351,7 @@ const TRAINING_MODULES = [
       showPage('my-rota');
       refreshCarerVisitBanner();
       showClockWelcomeOnce();
+      renderPushCard();
     } else {
       loadDashboard();
       checkReviewReminders(true);
@@ -3377,7 +3392,7 @@ const TRAINING_MODULES = [
     if (name === 'hours') initHours();
     if (name === 'rota') initRota();
     if (name === 'scheduler') initScheduler();
-    if (name === 'my-rota') loadMyRota();
+    if (name === 'my-rota') { loadMyRota(); renderPushCard(); }
     if (currentRole === 'care_staff') refreshCarerVisitBanner();
     if (name === 'my-training') { loadMyTraining(); loadTrainingModules(); }
     if (name === 'emergency-contacts') loadEmergencyContacts();
@@ -8911,6 +8926,98 @@ const TRAINING_MODULES = [
         () => resolve(null),
         { timeout: 8000, enableHighAccuracy: true }
       );
+    });
+  }
+
+
+  // ── PHONE NOTIFICATIONS: visit reminders ──
+  // Server (Supabase function "shift-reminders") sends a reminder 10 minutes before each visit
+  // and one if a carer is still clocked in 15 minutes after the visit should have ended.
+  const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isInstalled = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  let _swReg = null;
+
+  async function getSwReg() {
+    if (_swReg) return _swReg;
+    if (!('serviceWorker' in navigator)) return null;
+    try { _swReg = await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready; } catch (e) { console.warn('SW:', e); }
+    return _swReg;
+  }
+  function b64ToBytes(b64) {
+    const pad = '='.repeat((4 - b64.length % 4) % 4);
+    const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(raw, c => c.charCodeAt(0));
+  }
+  async function currentPushSub() {
+    const reg = await getSwReg();
+    return reg ? reg.pushManager.getSubscription() : null;
+  }
+
+  // Works out what to show: 'on' | 'off' | 'blocked' | 'install' (iPhone needs Home Screen) | 'unsupported'
+  async function pushStatus() {
+    if (isIOS() && !isInstalled()) return 'install';
+    if (!pushSupported()) return 'unsupported';
+    if (Notification.permission === 'denied') return 'blocked';
+    const sub = await currentPushSub();
+    return sub && Notification.permission === 'granted' ? 'on' : 'off';
+  }
+
+  async function renderPushCard() {
+    if (currentRole !== 'care_staff') return;
+    const st = await pushStatus();
+    const html = {
+      on: `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;"><div>🔔 <strong>Visit reminders are on</strong><div style="font-size:12px;color:var(--muted);">You'll get a reminder 10 minutes before each visit.</div></div><button class="btn btn-cancel" onclick="sendTestReminder(this)">Send me a test</button></div>`,
+      off: `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;"><div>🔕 <strong>Turn on visit reminders</strong><div style="font-size:12px;color:var(--muted);">Get a reminder on this phone 10 minutes before each visit, and if you forget to clock out.</div></div><button class="btn btn-primary" style="padding:12px 18px;" onclick="enableVisitReminders(this)">🔔 Turn on</button></div>`,
+      blocked: `<div>🔕 <strong>Notifications are blocked on this phone</strong><div style="font-size:12px;color:var(--muted);margin-top:4px;">Open your phone's <strong>Settings → Notifications</strong> (or your browser's site settings for simplifycare.pages.dev), allow notifications, then come back here.</div></div>`,
+      install: `<div>📲 <strong>To get visit reminders on iPhone, add SimplifyCare to your Home Screen</strong><ol style="font-size:13px;margin:8px 0 0 18px;line-height:1.7;"><li>Open this page in <strong>Safari</strong></li><li>Tap the <strong>Share</strong> button (square with an arrow ↑)</li><li>Tap <strong>Add to Home Screen</strong>, then <strong>Add</strong></li><li>Open SimplifyCare from the new icon, log in, and tap <strong>Turn on</strong></li></ol></div>`,
+      unsupported: `<div style="font-size:13px;color:var(--muted);">🔕 This phone or browser can't show reminders. Try Chrome on Android, or Safari on iPhone (added to the Home Screen).</div>`,
+    }[st];
+    const card = document.getElementById('push-card');
+    if (card) { card.innerHTML = html; card.style.display = ''; }
+    const w = document.getElementById('welcome-push');
+    if (w) w.innerHTML = st === 'on' ? '' : `<div style="border:1px dashed var(--border);border-radius:12px;padding:12px;">${html}</div>`;
+  }
+
+  async function enableVisitReminders(btn) {
+    if (btn) { btn.disabled = true; btn.textContent = 'Turning on...'; }
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { showToast('Reminders not turned on — notifications were not allowed.', true); return renderPushCard(); }
+      const reg = await getSwReg();
+      if (!reg) throw new Error('This phone could not set up reminders.');
+      const { data: key, error: keyErr } = await db.rpc('get_push_public_key');
+      if (keyErr || !key) throw new Error('Could not reach the server.');
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
+      const j = sub.toJSON();
+      await db.from('push_subscriptions').delete().eq('endpoint', j.endpoint); // re-register cleanly (e.g. new login on same phone)
+      const { error } = await db.from('push_subscriptions').insert({
+        endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth,
+        staff_id: currentStaffId || null, user_agent: navigator.userAgent.slice(0, 200)
+      });
+      if (error) throw new Error(error.message);
+      showToast('Visit reminders are on 🔔');
+      sendTestReminder(null, true);
+    } catch (e) {
+      showToast('Could not turn on reminders: ' + (e.message || e), true);
+    } finally {
+      renderPushCard();
+    }
+  }
+
+  async function sendTestReminder(btn, quiet) {
+    if (btn) { btn.disabled = true; btn.textContent = 'Sending...'; }
+    const { data, error } = await db.functions.invoke('shift-reminders', { body: { test: true } });
+    if (btn) { btn.disabled = false; btn.textContent = 'Send me a test'; }
+    if (error || !data || !data.sent) { if (!quiet) showToast('Test not delivered — try turning reminders off and on in your phone settings.', true); return; }
+    if (!quiet) showToast('Test sent — check your notifications');
+  }
+
+  // Tapping a reminder while the app is open jumps to My Visits
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', ev => {
+      if (ev.data && ev.data.type === 'open-my-rota' && currentRole === 'care_staff') { showPage('my-rota'); refreshCarerVisitBanner(); }
     });
   }
 
