@@ -1564,6 +1564,30 @@
   </div>
 </div>
 
+<!-- SCHEDULE A CARE PLAN REVIEW -->
+<div class="modal-overlay" id="schedule-review-modal">
+  <div class="modal" style="max-width:440px;">
+    <div class="modal-header">
+      <h2>📅 Schedule review</h2>
+      <button class="modal-close" onclick="closeModal('schedule-review-modal')">✕</button>
+    </div>
+    <p style="font-size:14px;margin:0 0 4px;"><strong id="sr-name"></strong></p>
+    <p style="font-size:12px;color:var(--muted);margin:0 0 14px;" id="sr-current"></p>
+    <div class="form-group"><label>Review date *</label><input type="date" id="sr-date" /></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 4px;">
+      <button class="btn btn-cancel" style="padding:5px 10px;font-size:12px;" onclick="srQuick(7)">In 1 week</button>
+      <button class="btn btn-cancel" style="padding:5px 10px;font-size:12px;" onclick="srQuick(14)">In 2 weeks</button>
+      <button class="btn btn-cancel" style="padding:5px 10px;font-size:12px;" onclick="srQuick(28)">In 4 weeks</button>
+      <button class="btn btn-cancel" style="padding:5px 10px;font-size:12px;" onclick="srQuick(0, 3)">In 3 months</button>
+    </div>
+    <p style="font-size:12px;color:var(--muted);margin:10px 0 0;">This books the date only. When the review takes place, use <strong>Record review</strong> to write it up.</p>
+    <div class="form-actions" style="margin-top:16px;">
+      <button class="btn btn-cancel" onclick="closeModal('schedule-review-modal')">Cancel</button>
+      <button class="btn btn-save" id="sr-save" onclick="saveScheduledReview()">Save date</button>
+    </div>
+  </div>
+</div>
+
 <!-- VIEW DAILY NOTE (read-only) -->
 <div class="modal-overlay" id="view-note-modal">
   <div class="modal" style="max-width:680px;">
@@ -4174,7 +4198,8 @@ const TRAINING_MODULES = [
         <div class="card" style="margin-bottom:16px;padding:14px 16px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
             <div class="card-title" style="margin:0;">📅 Reviews</div>
-            <button class="btn-add" style="white-space:nowrap;" onclick="openCarePlanReview(currentViewResidentId, currentViewResidentName, () => loadResidentReviews(currentViewResidentId))">+ Record review</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;"><button class="btn-add" style="white-space:nowrap;background:var(--blue);" onclick="openScheduleReview(currentViewResidentId, currentViewResidentName, null, () => loadResidentReviews(currentViewResidentId))">📅 Schedule review</button>
+            <button class="btn-add" style="white-space:nowrap;" onclick="openCarePlanReview(currentViewResidentId, currentViewResidentName, () => loadResidentReviews(currentViewResidentId))">+ Record review</button></div>
           </div>
           <div id="vr-reviews"><p style="color:var(--muted);font-size:13px;">Loading...</p></div>
         </div>
@@ -5249,7 +5274,8 @@ const TRAINING_MODULES = [
       <span class="badge badge-gray">${counts('none')} no date set</span>`;
     el.innerHTML = rows.length ? `<div class="table-wrap"><table><thead><tr><th>Client</th><th>Review</th><th></th></tr></thead><tbody>
       ${rows.map(({ r, st }) => `<tr><td>${emEsc(`${r.first_name || ''} ${r.last_name || ''}`.trim())}</td><td><span class="badge ${st.badge}">${st.label}</span></td>
-        <td style="text-align:right;"><button class="btn btn-cancel" style="padding:4px 10px;font-size:12px;" onclick="openCarePlanReview('${r.id}', '${emEsc(`${r.first_name || ''} ${r.last_name || ''}`.trim()).replace(/&#39;/g, '')}', loadCarePlanReviewsCard)">Record review</button></td></tr>`).join('')}
+        <td style="text-align:right;white-space:nowrap;"><button class="btn btn-primary" style="padding:4px 10px;font-size:12px;" onclick="openScheduleReview('${r.id}', '${emEsc(`${r.first_name || ''} ${r.last_name || ''}`.trim()).replace(/&#39;/g, '')}', '${r.review_date || ''}', loadCarePlanReviewsCard)">📅 Schedule</button>
+          <button class="btn btn-cancel" style="padding:4px 10px;font-size:12px;" onclick="openCarePlanReview('${r.id}', '${emEsc(`${r.first_name || ''} ${r.last_name || ''}`.trim()).replace(/&#39;/g, '')}', loadCarePlanReviewsCard)">Record review</button></td></tr>`).join('')}
       </tbody></table></div>` : '<p style="color:var(--green);font-size:13px;margin:0;">✓ Every client has a review booked more than 30 days away.</p>';
   }
 
@@ -5295,7 +5321,8 @@ const TRAINING_MODULES = [
 
     const row = (r, label, cls) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border);font-size:13px;">
       <div><strong>${emEsc(nm(r))}</strong> <span class="badge ${cls}">${label}</span></div>
-      <button class="btn btn-cancel" style="padding:3px 10px;font-size:12px;" onclick="closeModal('cpr-reminder-modal'); openCarePlanReview('${r.id}', '${emEsc(nm(r)).replace(/&#39;/g, '')}', () => { checkReviewReminders(false); loadCarePlanReviewsCard(); })">Record review</button>
+      <div style="display:flex;gap:6px;"><button class="btn btn-primary" style="padding:3px 10px;font-size:12px;" onclick="closeModal('cpr-reminder-modal'); openScheduleReview('${r.id}', '${emEsc(nm(r)).replace(/&#39;/g, '')}', '${r.review_date || ''}', () => { checkReviewReminders(false); loadCarePlanReviewsCard(); })">📅 Schedule</button>
+      <button class="btn btn-cancel" style="padding:3px 10px;font-size:12px;" onclick="closeModal('cpr-reminder-modal'); openCarePlanReview('${r.id}', '${emEsc(nm(r)).replace(/&#39;/g, '')}', () => { checkReviewReminders(false); loadCarePlanReviewsCard(); })">Record review</button></div>
     </div>`;
     const daysLate = r => Math.round((new Date(today) - new Date(r.review_date)) / 86400000);
     document.getElementById('cpr-reminder-body').innerHTML = `
@@ -5309,6 +5336,42 @@ const TRAINING_MODULES = [
     closeModal('cpr-reminder-modal');
     showPage('dashboard');
     setTimeout(() => { const c = document.getElementById('dash-reviews'); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 150);
+  }
+
+  // ── Schedule (book) a review date without recording a completed review ──
+  let _srClient = null;
+  async function openScheduleReview(residentId, residentName, currentDate, onSaved) {
+    _srClient = { id: residentId, name: residentName, onSaved };
+    if (currentDate === null) {
+      const { data } = await db.from('residents').select('review_date').eq('id', residentId).single();
+      currentDate = (data && data.review_date) || '';
+    }
+    document.getElementById('sr-name').textContent = residentName;
+    document.getElementById('sr-current').textContent = currentDate ? `Currently: ${formatDate(currentDate)} (${cprStatus(currentDate).label})` : 'No review date set yet';
+    const dt = document.getElementById('sr-date');
+    dt.min = localISODate(new Date());
+    dt.value = currentDate && currentDate >= dt.min ? currentDate : '';
+    openModal('schedule-review-modal');
+  }
+  function srQuick(days, months) {
+    const d = new Date();
+    if (months) d.setMonth(d.getMonth() + months); else d.setDate(d.getDate() + days);
+    document.getElementById('sr-date').value = localISODate(d);
+  }
+  async function saveScheduledReview() {
+    if (!_srClient) return;
+    const date = val('sr-date');
+    if (!date) { showToast('Please choose a review date.', true); return; }
+    if (date < localISODate(new Date())) { showToast("A scheduled review can't be in the past. Use Record review for one that's already happened.", true); return; }
+    const btn = document.getElementById('sr-save');
+    btn.disabled = true;
+    const { error } = await db.from('residents').update({ review_date: date, updated_at: new Date().toISOString() }).eq('id', _srClient.id);
+    btn.disabled = false;
+    if (error) { showToast('Could not save: ' + error.message, true); return; }
+    closeModal('schedule-review-modal');
+    showToast(`Review for ${_srClient.name} booked for ${formatDate(date)}`);
+    if (typeof _srClient.onSaved === 'function') _srClient.onSaved();
+    checkReviewReminders(false);
   }
 
   function openCarePlanReview(residentId, residentName, onSaved) {
