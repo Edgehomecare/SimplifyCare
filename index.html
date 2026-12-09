@@ -9052,14 +9052,22 @@ const TRAINING_MODULES = [
     loadRotaMedications(data, dateStr, isToday);
   }
 
+  // Never let location hold up a clock-in: phones don't start the browser's own timeout
+  // until the location question has been answered, so a prompt that's dismissed or hidden
+  // would otherwise leave the button stuck on "Clocking in..." forever.
   function getLocationSafely() {
     return new Promise(resolve => {
-      if (!navigator.geolocation) { resolve(null); return; }
-      navigator.geolocation.getCurrentPosition(
-        pos => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-        () => resolve(null),
-        { timeout: 8000, enableHighAccuracy: true }
-      );
+      let done = false;
+      const finish = v => { if (!done) { done = true; clearTimeout(cap); resolve(v); } };
+      const cap = setTimeout(() => finish(null), 10000);
+      try {
+        if (!navigator.geolocation) { finish(null); return; }
+        navigator.geolocation.getCurrentPosition(
+          pos => finish({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+          () => finish(null),
+          { timeout: 8000, enableHighAccuracy: true, maximumAge: 120000 }
+        );
+      } catch (e) { finish(null); }
     });
   }
 
