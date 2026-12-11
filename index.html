@@ -88,6 +88,22 @@
     .nav-item.active { background: rgba(13,148,136,0.15); color: var(--teal); border-left-color: var(--teal); }
     .nav-item .icon { font-size: 18px; width: 22px; text-align: center; }
     .staff-only { display: none; }
+    .app-search { padding: 14px 16px 4px; position: relative; }
+    .app-search input {
+      width: 100%; box-sizing: border-box; padding: 9px 12px 9px 34px; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.07); color: white;
+      font-family: 'DM Sans', sans-serif; font-size: 13px; outline: none;
+    }
+    .app-search input::placeholder { color: rgba(255,255,255,0.4); }
+    .app-search input:focus { border-color: var(--teal); background: rgba(255,255,255,0.1); }
+    .app-search .s-icon { position: absolute; left: 27px; top: 23px; font-size: 13px; opacity: 0.5; pointer-events: none; }
+    .app-search-results { margin-top: 6px; background: white; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.25); max-height: 60vh; overflow-y: auto; display: none; }
+    .app-search-results.open { display: block; }
+    .app-search-results .s-group { padding: 8px 12px 4px; font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: #94a3b8; }
+    .app-search-results .s-item { padding: 8px 12px; font-size: 13px; color: #0f172a; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+    .app-search-results .s-item:hover, .app-search-results .s-item.sel { background: #f0fdfa; color: var(--teal); }
+    .app-search-results .s-item small { color: #94a3b8; font-size: 11px; white-space: nowrap; }
+    .app-search-results .s-empty { padding: 12px; font-size: 13px; color: #64748b; }
     .sidebar-user {
       padding: 16px 20px; border-top: 1px solid rgba(255,255,255,0.08);
       font-size: 13px; color: rgba(255,255,255,0.5);
@@ -395,6 +411,12 @@
       <div class="sidebar-brand">
         <div class="logo">SimplifyCare</div>
         <div class="sub">Edge Homecare Services Ltd</div>
+      </div>
+      <div class="app-search">
+        <span class="s-icon">🔍</span>
+        <input type="search" id="app-search-input" placeholder="Search clients, staff, pages…" autocomplete="off"
+          oninput="appSearchRun(this.value)" onfocus="appSearchPrime(true); appSearchRun(this.value)" onkeydown="appSearchKey(event)" />
+        <div class="app-search-results" id="app-search-results"></div>
       </div>
       <nav class="sidebar-nav">
         <div class="nav-section admin-only">Overview</div>
@@ -3869,6 +3891,87 @@ const TRAINING_MODULES = [
   }
 
   function toggleSidebar() { document.getElementById('sidebar').classList.toggle('open'); }
+  // ── APP-WIDE SEARCH ──
+  let appSearchCache = null, appSearchItems = [], appSearchSel = 0;
+  async function appSearchPrime(force) {
+    if (appSearchCache && !force) return;
+    appSearchCache = { residents: [], staff: [] };
+    if (currentRole !== 'admin') return; // care staff search pages only
+    const [r, st] = await Promise.all([
+      db.from('residents').select('id, first_name, last_name, preferred_name, status'),
+      db.from('staff').select('id, first_name, last_name, role, status')
+    ]);
+    appSearchCache.residents = r.data || [];
+    appSearchCache.staff = st.data || [];
+    const box = document.getElementById('app-search-input');
+    if (box && box.value) appSearchRun(box.value);
+  }
+  function appSearchRun(q) {
+    const box = document.getElementById('app-search-results');
+    q = (q || '').trim().toLowerCase();
+    if (!q) { box.classList.remove('open'); box.innerHTML = ''; appSearchItems = []; return; }
+    const words = q.split(/\s+/);
+    const hit = text => { const t = (text || '').toLowerCase(); return words.every(w => t.includes(w)); };
+    const items = [];
+    document.querySelectorAll('.sidebar-nav .nav-item').forEach(n => {
+      if (n.style.display === 'none' || getComputedStyle(n).display === 'none') return;
+      const m = (n.getAttribute('onclick') || '').match(/showPage\('([^']+)'\)/);
+      const label = n.textContent.replace(/\s+/g, ' ').trim();
+      if (m && hit(label)) items.push({ group: 'Pages', label, go: () => showPage(m[1]) });
+    });
+    const c = appSearchCache || { residents: [], staff: [] };
+    c.residents.forEach(r => {
+      const name = [r.first_name, r.last_name].filter(Boolean).join(' ');
+      if (hit(name + ' ' + (r.preferred_name || ''))) {
+        const archived = /archiv|discharg|deceas|inactive|ended/i.test(r.status || '');
+        items.push({ group: 'Clients', label: name + (r.preferred_name ? ` (${r.preferred_name})` : ''), note: archived ? 'archived' : '', go: () => { showPage('residents'); viewResident(r.id); } });
+      }
+    });
+    c.staff.forEach(st => {
+      const name = [st.first_name, st.last_name].filter(Boolean).join(' ');
+      if (hit(name)) items.push({ group: 'Staff', label: name, note: (st.status && st.status.toLowerCase() !== 'active') ? st.status : (st.role || ''), go: () => { showPage('staff'); viewStaff(st.id); } });
+    });
+    appSearchItems = items.slice(0, 30);
+    appSearchSel = 0;
+    if (!appSearchItems.length) { box.innerHTML = '<div class="s-empty">No matches</div>'; box.classList.add('open'); return; }
+    let html = '', last = '';
+    appSearchItems.forEach((it, i) => {
+      if (it.group !== last) { html += `<div class="s-group">${it.group}</div>`; last = it.group; }
+      html += `<div class="s-item${i === 0 ? ' sel' : ''}" onmousedown="event.preventDefault(); appSearchOpen(${i})"><span>${escapeHtml(it.label)}</span>${it.note ? `<small>${escapeHtml(it.note)}</small>` : ''}</div>`;
+    });
+    box.innerHTML = html;
+    box.classList.add('open');
+  }
+  function appSearchOpen(i) {
+    const it = appSearchItems[i];
+    if (!it) return;
+    const input = document.getElementById('app-search-input');
+    input.value = ''; input.blur();
+    appSearchRun('');
+    it.go();
+  }
+  function appSearchKey(e) {
+    const els = document.querySelectorAll('#app-search-results .s-item');
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!els.length) return;
+      appSearchSel = (appSearchSel + (e.key === 'ArrowDown' ? 1 : -1) + els.length) % els.length;
+      els.forEach((el, i) => el.classList.toggle('sel', i === appSearchSel));
+      els[appSearchSel].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter') { e.preventDefault(); appSearchOpen(appSearchSel); }
+    else if (e.key === 'Escape') { e.target.value = ''; appSearchRun(''); e.target.blur(); }
+  }
+  document.addEventListener('click', e => {
+    if (!e.target.closest || !e.target.closest('.app-search')) { const b = document.getElementById('app-search-results'); if (b) b.classList.remove('open'); }
+  });
+  // Ctrl+K (or Cmd+K) jumps to the search box
+  document.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      const i = document.getElementById('app-search-input');
+      if (i) { e.preventDefault(); i.focus(); i.select(); }
+    }
+  });
+
   function closeSidebar() { document.getElementById('sidebar').classList.remove('open'); }
 
   // ── MODALS ──
