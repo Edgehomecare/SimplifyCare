@@ -2133,7 +2133,7 @@
     <div class="form-group"><label>Outcome</label><select id="mc-outcome"><option>Competent</option><option>Not yet competent — further training</option><option>Not yet competent — must not administer</option></select></div>
     <div class="form-group"><label>Next reassessment due</label><input type="date" id="mc-next" /></div>
     <div class="form-group full"><label>Observation checklist</label>
-      <div style="font-size:11px;color:var(--muted);margin-bottom:6px;">Mark each point Met, Not met or Not assessed while observing the carer.</div>
+      <div style="font-size:11px;color:var(--muted);margin-bottom:6px;">Tick Met, Not met or N/A for each point while observing the carer. Points left blank are saved as not assessed.</div>
       <div id="mc-criteria"></div>
     </div>
     <div class="form-group full"><label>Notes</label><textarea id="mc-notes" placeholder="Areas observed: 6 rights, MAR recording, refusals, PRN, storage, infection control..."></textarea></div>
@@ -11839,22 +11839,27 @@ const TRAINING_MODULES = [
     'Demonstrated knowledge of medication refusal, errors and escalation procedures.'
   ];
   function renderMedCompCriteria(){
-    document.getElementById('mc-criteria').innerHTML = MED_COMP_CRITERIA.map((c,i) =>
-      `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--border);"><span style="font-size:13px;">${i+1}. ${escapeHtml(c)}</span><select id="mc-crit-${i}" style="width:auto;min-width:130px;"><option>Not assessed</option><option>Met</option><option>Not met</option></select></div>`).join('');
+    const th = 'style="padding:6px 4px;font-size:11px;text-align:center;width:46px;"';
+    document.getElementById('mc-criteria').innerHTML =
+      `<div class="table-wrap"><table style="width:100%;"><thead><tr><th style="padding:6px 4px;font-size:11px;text-align:left;">Assessment criteria</th><th ${th}>Met</th><th ${th}>Not met</th><th ${th}>N/A</th></tr></thead><tbody>` +
+      MED_COMP_CRITERIA.map((c,i) => {
+        const rb = v => `<td style="text-align:center;vertical-align:top;padding:8px 4px;"><input type="radio" name="mc-crit-${i}" value="${v}" style="width:18px;height:18px;" /></td>`;
+        return `<tr><td style="padding:8px 4px;vertical-align:top;font-size:13px;">${i+1}. ${escapeHtml(c)}<input id="mc-comm-${i}" placeholder="Comments" style="margin-top:6px;font-size:12px;padding:6px 8px;" /></td>${rb('Met')}${rb('Not met')}${rb('N/A')}</tr>`;
+      }).join('') + '</tbody></table></div>';
   }
   function mcCritSummary(r){
     const cr = Array.isArray(r.criteria) ? r.criteria : null;
     if (!cr || !cr.length) return '';
-    const met = cr.filter(x => x.result === 'Met').length;
-    return `<div style="font-size:11px;color:var(--muted);">${met}/${cr.length} checklist met</div>`;
+    const met = cr.filter(x => x.result === 'Met').length, applicable = cr.filter(x => x.result !== 'N/A').length;
+    return `<div style="font-size:11px;color:var(--muted);">${met}/${applicable} checklist met</div>`;
   }
   function viewMedComp(id){
     const r = govStore.medComp.find(x => String(x.id) === String(id)); if (!r) return;
     const cr = Array.isArray(r.criteria) ? r.criteria : [];
-    const badge = v => v === 'Met' ? 'badge-green' : v === 'Not met' ? 'badge-red' : 'badge-amber';
+    const badge = v => v === 'Met' ? 'badge-green' : v === 'Not met' ? 'badge-red' : v === 'N/A' ? 'badge-blue' : 'badge-amber';
     document.getElementById('mcv-body').innerHTML =
       `<p style="font-size:13px;"><strong>${escapeHtml(r.staff_name||'—')}</strong> · assessed ${govFmtDate(r.assessed_date)} by ${escapeHtml(r.assessor||'—')} · outcome: ${escapeHtml(r.outcome||'—')}</p>` +
-      (cr.length ? cr.map((c,i) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;"><span>${i+1}. ${escapeHtml(c.item)}</span><span class="badge ${badge(c.result)}">${escapeHtml(c.result)}</span></div>`).join('')
+      (cr.length ? cr.map((c,i) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;"><span>${i+1}. ${escapeHtml(c.item)}${c.comment?`<div style="font-size:12px;color:var(--muted);margin-top:2px;">${escapeHtml(c.comment)}</div>`:''}</span><span class="badge ${badge(c.result)}" style="align-self:flex-start;white-space:nowrap;">${escapeHtml(c.result)}</span></div>`).join('')
         : '<p style="font-size:13px;color:var(--muted);">No checklist was recorded with this assessment.</p>') +
       (r.notes ? `<p style="font-size:13px;margin-top:12px;"><strong>Notes:</strong> ${escapeHtml(r.notes)}</p>` : '');
     openGovModal('medcomp-view-modal');
@@ -11876,11 +11881,14 @@ const TRAINING_MODULES = [
     if (!sid || !date) { alert('Please choose the carer and the assessment date'); return; }
     const st = govStaffList.find(s => s.id === sid);
     const rounds = parseInt(document.getElementById('mc-rounds').value);
-    const criteria = MED_COMP_CRITERIA.map((item,i) => ({ item, result: document.getElementById('mc-crit-'+i).value }));
+    const criteria = MED_COMP_CRITERIA.map((item,i) => {
+      const sel = document.querySelector(`input[name="mc-crit-${i}"]:checked`);
+      return { item, result: sel ? sel.value : 'Not assessed', comment: (document.getElementById('mc-comm-'+i).value || '').trim() };
+    });
     const outcome = document.getElementById('mc-outcome').value;
     const notMet = criteria.filter(c => c.result === 'Not met').length, notAss = criteria.filter(c => c.result === 'Not assessed').length;
     if (/^Competent/.test(outcome) && (notMet || notAss)) {
-      if (!confirm(`The outcome is "Competent" but ${notMet} point(s) are Not met and ${notAss} are Not assessed.\n\nSave anyway?`)) return;
+      if (!confirm(`The outcome is "Competent" but ${notMet} point(s) are Not met and ${notAss} have not been ticked.\n\nSave anyway?`)) return;
     }
     const payload = { criteria, staff_id: sid, staff_name: st ? st.name : '', assessed_date: date, assessor: document.getElementById('mc-assessor').value, outcome: document.getElementById('mc-outcome').value, observed_rounds: isNaN(rounds) ? null : rounds, next_due: document.getElementById('mc-next').value || null, notes: document.getElementById('mc-notes').value };
     const { error } = await db.from('governance_med_competency').insert([payload]);
