@@ -2132,9 +2132,19 @@
     <div class="form-group"><label>Observed medication rounds</label><input type="number" id="mc-rounds" min="0" placeholder="e.g. 3" /></div>
     <div class="form-group"><label>Outcome</label><select id="mc-outcome"><option>Competent</option><option>Not yet competent — further training</option><option>Not yet competent — must not administer</option></select></div>
     <div class="form-group"><label>Next reassessment due</label><input type="date" id="mc-next" /></div>
+    <div class="form-group full"><label>Observation checklist</label>
+      <div style="font-size:11px;color:var(--muted);margin-bottom:6px;">Mark each point Met, Not met or Not assessed while observing the carer.</div>
+      <div id="mc-criteria"></div>
+    </div>
     <div class="form-group full"><label>Notes</label><textarea id="mc-notes" placeholder="Areas observed: 6 rights, MAR recording, refusals, PRN, storage, infection control..."></textarea></div>
   </div>
   <div class="form-actions"><button class="btn btn-cancel" onclick="closeGovModal('medcomp-modal')">Cancel</button><button class="btn btn-save" onclick="saveMedComp()">Save assessment</button></div>
+</div></div>
+
+<div id="medcomp-view-modal" class="modal-overlay"><div class="modal">
+  <div class="modal-header"><h2>Competency assessment</h2><button class="modal-close" onclick="closeGovModal('medcomp-view-modal')">✕</button></div>
+  <div id="mcv-body"></div>
+  <div class="form-actions"><button class="btn btn-cancel" onclick="closeGovModal('medcomp-view-modal')">Close</button></div>
 </div></div>
 
 <div id="policy-modal" class="modal-overlay"><div class="modal">
@@ -11809,11 +11819,45 @@ const TRAINING_MODULES = [
     else tb.innerHTML = latest.sort((a,b)=>(a.next_due||'').localeCompare(b.next_due||'')).map(r => {
       const over = r.next_due && d8(r.next_due) < today; const soon = r.next_due && !over && d8(r.next_due) <= new Date(today.getTime()+30*86400000);
       const oc = /^Competent/.test(r.outcome||'') ? 'badge-green' : /must not/.test(r.outcome||'') ? 'badge-red' : 'badge-amber';
-      return `<tr><td><strong>${escapeHtml(r.staff_name||'—')}</strong></td><td>${govFmtDate(r.assessed_date)}</td><td>${escapeHtml(r.assessor||'—')}</td><td style="text-align:center;">${r.observed_rounds ?? '—'}</td><td><span class="badge ${oc}">${escapeHtml(r.outcome||'—')}</span></td><td>${govFmtDate(r.next_due)}</td><td>${over?'<span class="badge badge-red">Overdue</span>':soon?'<span class="badge badge-amber">Due soon</span>':'<span class="badge badge-green">In date</span>'}</td><td><button class="btn btn-danger" style="padding:4px 10px;font-size:12px;" onclick="deleteMedComp('${r.id}')">Delete</button></td></tr>`;
+      return `<tr><td><strong>${escapeHtml(r.staff_name||'—')}</strong></td><td>${govFmtDate(r.assessed_date)}</td><td>${escapeHtml(r.assessor||'—')}</td><td style="text-align:center;">${r.observed_rounds ?? '—'}</td><td><span class="badge ${oc}">${escapeHtml(r.outcome||'—')}</span>${mcCritSummary(r)}</td><td>${govFmtDate(r.next_due)}</td><td>${over?'<span class="badge badge-red">Overdue</span>':soon?'<span class="badge badge-amber">Due soon</span>':'<span class="badge badge-green">In date</span>'}</td><td style="white-space:nowrap;"><button class="btn btn-cancel" style="padding:4px 10px;font-size:12px;" onclick="viewMedComp('${r.id}')">View</button> <button class="btn btn-danger" style="padding:4px 10px;font-size:12px;" onclick="deleteMedComp('${r.id}')">Delete</button></td></tr>`;
     }).join('');
     const eb = document.getElementById('mederr-table');
     if (!errs.length) eb.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--muted);">No medication errors reported</td></tr>';
     else eb.innerHTML = errs.slice(0, 25).map(i => `<tr><td>${formatDate(incDate(i))}</td><td>${escapeHtml(i.resident_name||'—')}</td><td>${incHarmBadge(i)}</td><td>${escapeHtml(i.reported_by||'—')}</td><td style="font-size:12px;">${escapeHtml(i.lessons_learned||'—')}</td><td>${statusBadge(i.status)}</td></tr>`).join('');
+  }
+  const MED_COMP_CRITERIA = [
+    'Gained consent before administering medication.',
+    'Demonstrated appropriate hand hygiene and infection prevention.',
+    'Checked the MAR chart against the medication supplied.',
+    'Confirmed the correct service user, medication, dose, time and route.',
+    'Checked medication expiry dates and any special instructions.',
+    "Maintained the service user's dignity, privacy and independence.",
+    'Administered medication safely in accordance with the care plan.',
+    'Confirmed medication had been taken before signing the MAR chart.',
+    'Completed medication records accurately.',
+    'Ensured medication was stored safely after administration.',
+    'Demonstrated knowledge of medication refusal, errors and escalation procedures.'
+  ];
+  function renderMedCompCriteria(){
+    document.getElementById('mc-criteria').innerHTML = MED_COMP_CRITERIA.map((c,i) =>
+      `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--border);"><span style="font-size:13px;">${i+1}. ${escapeHtml(c)}</span><select id="mc-crit-${i}" style="width:auto;min-width:130px;"><option>Not assessed</option><option>Met</option><option>Not met</option></select></div>`).join('');
+  }
+  function mcCritSummary(r){
+    const cr = Array.isArray(r.criteria) ? r.criteria : null;
+    if (!cr || !cr.length) return '';
+    const met = cr.filter(x => x.result === 'Met').length;
+    return `<div style="font-size:11px;color:var(--muted);">${met}/${cr.length} checklist met</div>`;
+  }
+  function viewMedComp(id){
+    const r = govStore.medComp.find(x => String(x.id) === String(id)); if (!r) return;
+    const cr = Array.isArray(r.criteria) ? r.criteria : [];
+    const badge = v => v === 'Met' ? 'badge-green' : v === 'Not met' ? 'badge-red' : 'badge-amber';
+    document.getElementById('mcv-body').innerHTML =
+      `<p style="font-size:13px;"><strong>${escapeHtml(r.staff_name||'—')}</strong> · assessed ${govFmtDate(r.assessed_date)} by ${escapeHtml(r.assessor||'—')} · outcome: ${escapeHtml(r.outcome||'—')}</p>` +
+      (cr.length ? cr.map((c,i) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;"><span>${i+1}. ${escapeHtml(c.item)}</span><span class="badge ${badge(c.result)}">${escapeHtml(c.result)}</span></div>`).join('')
+        : '<p style="font-size:13px;color:var(--muted);">No checklist was recorded with this assessment.</p>') +
+      (r.notes ? `<p style="font-size:13px;margin-top:12px;"><strong>Notes:</strong> ${escapeHtml(r.notes)}</p>` : '');
+    openGovModal('medcomp-view-modal');
   }
   async function openMedCompModal(){
     await govLoadLookups();
@@ -11822,6 +11866,7 @@ const TRAINING_MODULES = [
     ['mc-assessor','mc-rounds','mc-notes'].forEach(id => document.getElementById(id).value = '');
     document.getElementById('mc-date').value = localISODate(new Date());
     document.getElementById('mc-outcome').value = 'Competent';
+    renderMedCompCriteria();
     mcDefaultNext();
     openGovModal('medcomp-modal');
   }
@@ -11831,7 +11876,13 @@ const TRAINING_MODULES = [
     if (!sid || !date) { alert('Please choose the carer and the assessment date'); return; }
     const st = govStaffList.find(s => s.id === sid);
     const rounds = parseInt(document.getElementById('mc-rounds').value);
-    const payload = { staff_id: sid, staff_name: st ? st.name : '', assessed_date: date, assessor: document.getElementById('mc-assessor').value, outcome: document.getElementById('mc-outcome').value, observed_rounds: isNaN(rounds) ? null : rounds, next_due: document.getElementById('mc-next').value || null, notes: document.getElementById('mc-notes').value };
+    const criteria = MED_COMP_CRITERIA.map((item,i) => ({ item, result: document.getElementById('mc-crit-'+i).value }));
+    const outcome = document.getElementById('mc-outcome').value;
+    const notMet = criteria.filter(c => c.result === 'Not met').length, notAss = criteria.filter(c => c.result === 'Not assessed').length;
+    if (/^Competent/.test(outcome) && (notMet || notAss)) {
+      if (!confirm(`The outcome is "Competent" but ${notMet} point(s) are Not met and ${notAss} are Not assessed.\n\nSave anyway?`)) return;
+    }
+    const payload = { criteria, staff_id: sid, staff_name: st ? st.name : '', assessed_date: date, assessor: document.getElementById('mc-assessor').value, outcome: document.getElementById('mc-outcome').value, observed_rounds: isNaN(rounds) ? null : rounds, next_due: document.getElementById('mc-next').value || null, notes: document.getElementById('mc-notes').value };
     const { error } = await db.from('governance_med_competency').insert([payload]);
     if (error) { alert('Could not save: ' + error.message); return; }
     closeGovModal('medcomp-modal');
