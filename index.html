@@ -10141,6 +10141,64 @@ const TRAINING_MODULES = [
   let allClientRates = [];
   let allStaffRates = [];
 
+  // From this date the visit log, payroll and invoicing read visits straight from the Rota
+  // (clocked times where staff clocked in/out, scheduled times otherwise). Earlier months
+  // keep using the hand-entered visit_log only, so nothing is counted twice.
+  const ROTA_VISITS_FROM = '2026-11-01';
+
+  function rotaShiftHours(s) {
+    if (s.clock_in_time && s.clock_out_time) {
+      const ms = new Date(s.clock_out_time) - new Date(s.clock_in_time);
+      if (ms > 0) return ms / 1000 / 60 / 60;
+    }
+    if (s.hours) return parseFloat(s.hours) || 0;
+    if (s.start_time && s.end_time) {
+      const [sh, sm] = s.start_time.split(':').map(Number);
+      const [eh, em] = s.end_time.split(':').map(Number);
+      let diff = (eh * 60 + em) - (sh * 60 + sm);
+      if (diff < 0) diff += 24 * 60;
+      return diff / 60;
+    }
+    return 0;
+  }
+
+  function ukClock(ts) {
+    return new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+  }
+
+  // Hand-logged visits + Rota visits (from ROTA_VISITS_FROM up to today) for a date range.
+  async function fetchVisitsForRange(start, end) {
+    const today = localISODate(new Date());
+    let vq = db.from('visit_log').select('*');
+    if (start) vq = vq.gte('visit_date', start);
+    if (end) vq = vq.lte('visit_date', end);
+    const rStart = (!start || start < ROTA_VISITS_FROM) ? ROTA_VISITS_FROM : start;
+    const rEnd = (!end || end > today) ? today : end;
+    const rq = rStart <= rEnd
+      ? db.from('rota_shifts').select('*').gte('shift_date', rStart).lte('shift_date', rEnd).neq('status', 'cancelled').limit(5000)
+      : Promise.resolve({ data: [], error: null });
+    const [vRes, rRes] = await Promise.all([vq, rq]);
+    if (vRes.error) throw vRes.error;
+    if (rRes.error) throw rRes.error;
+    const manual = (vRes.data || []).map(v => ({ ...v, source: 'manual' }));
+    const rota = (rRes.data || []).map(sh => {
+      const clocked = !!(sh.clock_in_time && sh.clock_out_time);
+      return {
+        id: sh.id, source: 'rota', clocked,
+        visit_date: sh.shift_date,
+        client_name: sh.client_name, staff_name: sh.staff_name,
+        visit_type: sh.visit_type,
+        start_time: sh.clock_in_time ? ukClock(sh.clock_in_time) : (sh.start_time || '').slice(0, 5),
+        end_time: sh.clock_out_time ? ukClock(sh.clock_out_time) : (sh.end_time || '').slice(0, 5),
+        hours: Math.round(rotaShiftHours(sh) * 100) / 100,
+        mileage: 0,
+        notes: sh.notes || ''
+      };
+    });
+    return [...manual, ...rota].sort((a, b) =>
+      (b.visit_date || '').localeCompare(a.visit_date || '') || (a.start_time || '').localeCompare(b.start_time || ''));
+  }
+
   async function loadDailySummary() {
     const dateEl = document.getElementById('daily-summary-date');
     if (!dateEl.value) dateEl.value = localISODate(new Date());
@@ -10257,16 +10315,21 @@ const TRAINING_MODULES = [
   // ── VISITS ──
   async function loadVisits() {
     const month = document.getElementById('visits-month-filter').value;
-    let query = db.from('visit_log').select('*').order('visit_date', { ascending: false });
+    let start = null, end = null;
     if (month) {
       const [y, m] = month.split('-');
-      const start = `${y}-${m}-01`;
-      const end = localISODate(new Date(y, m, 0));
-      query = query.gte('visit_date', start).lte('visit_date', end);
+      start = `${y}-${m}-01`;
+      end = localISODate(new Date(y, m, 0));
     }
-    const { data, error } = await query;
-    if (error) { console.error(error); return; }
-    allVisits = data || [];
+    try {
+      allVisits = await fetchVisitsForRange(start, end);
+    } catch (error) {
+      console.error(error);
+      document.getElementById('visits-table').innerHTML = `<tr><td colspan="10" style="color:var(--red);">Could not load visits: ${escapeHtml(error.message || String(error))}</td></tr>`;
+      return;
+    }
+    const s = document.getElementById('visits-search');
+    if (s && s.value) { filterVisits(s.value); populateVisitDataLists(); return; }
     renderVisitsTable(allVisits);
     updateVisitStats(allVisits);
     populateVisitDataLists();
@@ -10286,17 +10349,18 @@ const TRAINING_MODULES = [
     tb.innerHTML = list.map(v => `
       <tr>
         <td>${formatDate(v.visit_date)}</td>
-        <td><strong>${v.client_name || '—'}</strong></td>
-        <td>${v.staff_name || '—'}</td>
-        <td><span class="badge badge-teal">${v.visit_type || '—'}</span></td>
+        <td><strong>${escapeHtml(v.client_name || '—')}</strong></td>
+        <td>${escapeHtml(v.staff_name || '—')}</td>
+        <td><span class="badge badge-teal">${escapeHtml(v.visit_type || '—')}</span></td>
         <td>${v.start_time || '—'}</td>
         <td>${v.end_time || '—'}</td>
-        <td><strong>${v.hours || '—'}</strong></td>
+        <td><strong>${v.hours || '—'}</strong>${v.source === 'rota' ? `<div style="font-size:10px;color:var(--muted);">${v.clocked ? 'clocked' : 'scheduled'}</div>` : ''}</td>
         <td>${v.mileage || 0}</td>
-        <td style="font-size:12px;max-width:150px;">${v.notes || '—'}</td>
-        <td style="display:flex;gap:4px;">
-          <button class="btn btn-save" style="padding:4px 8px;font-size:11px;" onclick="editVisit('${v.id}')">Edit</button>
-          <button class="btn btn-danger" style="padding:4px 8px;font-size:11px;" onclick="deleteVisit('${v.id}')">Del</button>
+        <td style="font-size:12px;max-width:150px;">${escapeHtml(v.notes || '—')}</td>
+        <td style="display:flex;gap:4px;">${v.source === 'rota'
+          ? `<span class="badge badge-blue" title="Comes from the Rota — change it there">Rota</span>`
+          : `<button class="btn btn-save" style="padding:4px 8px;font-size:11px;" onclick="editVisit('${v.id}')">Edit</button>
+          <button class="btn btn-danger" style="padding:4px 8px;font-size:11px;" onclick="deleteVisit('${v.id}')">Del</button>`}
         </td>
       </tr>`).join('');
   }
@@ -10470,18 +10534,30 @@ const TRAINING_MODULES = [
     const [y, m] = month.split('-');
     const start = `${y}-${m}-01`;
     const end = localISODate(new Date(y, m, 0));
-    const { data: visits } = await db.from('visit_log').select('*').gte('visit_date', start).lte('visit_date', end);
-    const { data: staffList } = await db.from('staff_full').select('first_name, last_name, role, hourly_rate').order('last_name');
-    const log = visits || [];
+    let log = [];
+    try { log = await fetchVisitsForRange(start, end); }
+    catch (e) { document.getElementById('payroll-table').innerHTML = `<tr><td colspan="8" style="color:var(--red);">Could not load visits: ${escapeHtml(e.message || String(e))}</td></tr>`; return; }
+    const [{ data: staffList }, { data: claims }, { data: rateRow }] = await Promise.all([
+      db.from('staff_full').select('first_name, last_name, role, hourly_rate').order('last_name'),
+      db.from('mileage_claims').select('staff_name, miles, amount, status').gte('claim_date', start).lte('claim_date', end).in('status', ['approved', 'paid']),
+      db.from('mileage_settings').select('rate_per_mile').eq('id', 1).maybeSingle()
+    ]);
     const staff = staffList || [];
+    const payMileRate = parseFloat(rateRow?.rate_per_mile) || 0.55;
 
     // Group by staff
     const staffMap = {};
+    const ensure = name => (staffMap[name] = staffMap[name] || { hours: 0, miles: 0, claimPay: 0 });
     log.forEach(v => {
-      const name = v.staff_name;
-      if (!staffMap[name]) staffMap[name] = { hours: 0, miles: 0 };
-      staffMap[name].hours += parseFloat(v.hours) || 0;
-      staffMap[name].miles += parseFloat(v.mileage) || 0;
+      const row = ensure(v.staff_name);
+      row.hours += parseFloat(v.hours) || 0;
+      row.miles += parseFloat(v.mileage) || 0;
+    });
+    // Approved / paid mileage claims for the month
+    (claims || []).forEach(c => {
+      const row = ensure(c.staff_name);
+      row.miles += parseFloat(c.miles) || 0;
+      row.claimPay += parseFloat(c.amount) || 0;
     });
 
     let totalPay = 0, totalHours = 0, totalMileagePay = 0;
@@ -10498,9 +10574,9 @@ const TRAINING_MODULES = [
     tb.innerHTML = Object.entries(staffMap).map(([name, data]) => {
       const staffInfo = staff.find(s => `${s.first_name} ${s.last_name}` === name);
       const payRate = parseFloat(staffInfo?.hourly_rate) || 0;
-      const mileRate = 0.25;
       const basicPay = Math.round(data.hours * payRate * 100) / 100;
-      const mileagePay = Math.round(data.miles * mileRate * 100) / 100;
+      const logMiles = data.miles - (claims || []).filter(c => c.staff_name === name).reduce((t, c) => t + (parseFloat(c.miles) || 0), 0);
+      const mileagePay = Math.round((logMiles * payMileRate + data.claimPay) * 100) / 100;
       const totalStaffPay = Math.round((basicPay + mileagePay) * 100) / 100;
       totalPay += totalStaffPay;
       totalHours += data.hours;
@@ -10529,9 +10605,10 @@ const TRAINING_MODULES = [
     const [y, m] = month.split('-');
     const start = `${y}-${m}-01`;
     const end = localISODate(new Date(y, m, 0));
-    const { data: visits } = await db.from('visit_log').select('*').gte('visit_date', start).lte('visit_date', end);
+    let log = [];
+    try { log = await fetchVisitsForRange(start, end); }
+    catch (e) { document.getElementById('invoicing-table').innerHTML = `<tr><td colspan="7" style="color:var(--red);">Could not load visits: ${escapeHtml(e.message || String(e))}</td></tr>`; return; }
     const { data: clients } = await db.from('client_rates').select('*');
-    const log = visits || [];
     const clientList = clients || [];
 
     // Group by client
@@ -10554,7 +10631,8 @@ const TRAINING_MODULES = [
     }
 
     tb.innerHTML = Object.entries(clientMap).map(([name, data]) => {
-      const clientInfo = clientList.find(c => c.client_name === name);
+      const norm = x => (x || '').trim().toLowerCase();
+      const clientInfo = clientList.find(c => norm(c.client_name) === norm(name));
       const hourlyRate = parseFloat(clientInfo?.hourly_rate) || 0;
       const mileRate = parseFloat(clientInfo?.mileage_rate) || 0.25;
       const visitCharge = Math.round(data.hours * hourlyRate * 100) / 100;
@@ -10564,7 +10642,7 @@ const TRAINING_MODULES = [
       return `<tr>
         <td><strong>${name}</strong></td>
         <td>${Math.round(data.hours * 10) / 10}</td>
-        <td>£${hourlyRate.toFixed(2)}</td>
+        <td>${clientInfo && hourlyRate ? '£' + hourlyRate.toFixed(2) : '<span style="color:var(--red);font-size:12px;">No rate set — add in Client Rates</span>'}</td>
         <td>£${visitCharge.toFixed(2)}</td>
         <td>${Math.round(data.miles * 10) / 10}</td>
         <td>£${mileageCharge.toFixed(2)}</td>
