@@ -1877,6 +1877,19 @@
 </div>
 
 <!-- VIEW STAFF MODAL -->
+<div class="modal-overlay" id="search-overview-modal">
+  <div class="modal" style="max-width:760px;">
+    <div class="modal-header">
+      <h2 id="so-title">Overview</h2>
+      <button class="modal-close" onclick="closeModal('search-overview-modal')">✕</button>
+    </div>
+    <div id="so-content"></div>
+    <div class="form-actions" style="margin-top:24px;">
+      <button class="btn btn-cancel" onclick="closeModal('search-overview-modal')">Close</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="view-staff-modal">
   <div class="modal" style="max-width:680px;">
     <div class="modal-header">
@@ -3934,12 +3947,12 @@ const TRAINING_MODULES = [
       const name = [r.first_name, r.last_name].filter(Boolean).join(' ');
       if (hit(name + ' ' + (r.preferred_name || ''))) {
         const archived = /archiv|discharg|deceas|inactive|ended/i.test(r.status || '');
-        items.push({ group: 'Clients', label: name + (r.preferred_name ? ` (${r.preferred_name})` : ''), note: archived ? 'archived' : '', go: () => { showPage('residents'); viewResident(r.id); } });
+        items.push({ group: 'Clients', label: name + (r.preferred_name ? ` (${r.preferred_name})` : ''), note: archived ? 'archived' : '', go: () => openSearchOverview('client', r) });
       }
     });
     c.staff.forEach(st => {
       const name = [st.first_name, st.last_name].filter(Boolean).join(' ');
-      if (hit(name)) items.push({ group: 'Staff', label: name, note: (st.status && st.status.toLowerCase() !== 'active') ? st.status : (st.role || ''), go: () => { showPage('staff'); viewStaff(st.id); } });
+      if (hit(name)) items.push({ group: 'Staff', label: name, note: (st.status && st.status.toLowerCase() !== 'active') ? st.status : (st.role || ''), go: () => openSearchOverview('staff', st) });
     });
     appSearchItems = items.slice(0, 30);
     appSearchSel = 0;
@@ -3952,6 +3965,88 @@ const TRAINING_MODULES = [
     box.innerHTML = html;
     box.classList.add('open');
   }
+  // ── EVERYTHING ABOUT ONE PERSON (opened from search) ──
+  function soNamePattern(first, last) {
+    // "Mr John Bowen" -> "%john%bowen%" so "John  Bowen" and "Mr John Bowen" both match
+    const titles = /^(mr|mrs|miss|ms|mx|dr)\.?$/i;
+    const words = [first, last].join(' ').split(/\s+/).filter(w => w && !titles.test(w));
+    return '%' + words.join('%') + '%';
+  }
+  function soSection(title, bodyHtml, linkLabel, linkJs) {
+    return `<div style="margin-top:18px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        <div style="font-weight:700;font-size:14px;">${title}</div>
+        ${linkLabel ? `<button class="btn btn-cancel" style="padding:3px 10px;font-size:12px;" onclick="closeModal('search-overview-modal'); ${linkJs}">${linkLabel}</button>` : ''}
+      </div>${bodyHtml}</div>`;
+  }
+  function soTable(head, rows, empty) {
+    if (!rows.length) return `<div style="font-size:13px;color:var(--muted);padding:4px 0;">${empty}</div>`;
+    return `<div class="table-wrap"><table><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td style="font-size:13px;">${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  }
+  const soClip = (t, n = 140) => { t = (t || '').replace(/\s+/g, ' ').trim(); return escapeHtml(t.length > n ? t.slice(0, n) + '…' : t) || '—'; };
+  const soTime = t => (t || '').slice(0, 5) || '—';
+
+  async function openSearchOverview(kind, rec) {
+    const name = [rec.first_name, rec.last_name].filter(Boolean).join(' ');
+    const pat = soNamePattern(rec.first_name, rec.last_name);
+    const today = localISODate(new Date());
+    document.getElementById('so-title').textContent = name;
+    const box = document.getElementById('so-content');
+    box.innerHTML = '<div class="loading" style="padding:20px;">Loading everything about ' + escapeHtml(name) + '…</div>';
+    openModal('search-overview-modal');
+    try {
+      if (kind === 'client') {
+        const [upcoming, recent, notes, meds, incidents, reviews] = await Promise.all([
+          db.from('rota_shifts').select('*').ilike('client_name', pat).gte('shift_date', today).neq('status', 'cancelled').order('shift_date').order('start_time').limit(8),
+          db.from('rota_shifts').select('*').ilike('client_name', pat).lt('shift_date', today).neq('status', 'cancelled').order('shift_date', { ascending: false }).limit(8),
+          db.from('daily_notes').select('note_date, note_time, staff_name, categories, category, note, created_at').or(`resident_id.eq.${rec.id},resident_name.ilike.${pat}`).order('created_at', { ascending: false }).limit(8),
+          db.from('resident_medications').select('medication_name, dose, route, frequency_type, times, status, med_type').eq('resident_id', rec.id),
+          db.from('incidents').select('incident_date, date_of_incident, incident_type, severity, status, description, what_happened').or(`resident_name.ilike.${pat},resident_involved.ilike.${pat}`).order('created_at', { ascending: false }).limit(5),
+          db.from('care_plan_reviews').select('review_date, review_type, reviewed_by, next_review_date').eq('resident_id', rec.id).order('review_date', { ascending: false }).limit(3)
+        ]);
+        const activeMeds = (meds.data || []).filter(m => !/stop|discontinu|inactive|ended/i.test(m.status || ''));
+        const lastReview = (reviews.data || [])[0];
+        box.innerHTML = `
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+            <span class="badge ${/archiv/i.test(rec.status || '') ? 'badge-amber' : 'badge-teal'}">${escapeHtml(rec.status || 'active')}</span>
+            <span style="font-size:13px;color:var(--muted);">Last care plan review: <strong>${lastReview ? formatDate(lastReview.review_date) : 'none recorded'}</strong>${lastReview && lastReview.next_review_date ? ` · next due <strong>${formatDate(lastReview.next_review_date)}</strong>` : ''}</span>
+            <button class="btn btn-save" style="margin-left:auto;padding:6px 14px;font-size:13px;" onclick="closeModal('search-overview-modal'); showPage('residents'); viewResident('${rec.id}')">Open profile &amp; care plan</button>
+          </div>
+          ${soSection('🗓️ Upcoming visits', soTable(['Date', 'Time', 'Carer', 'Type'], (upcoming.data || []).map(v => [formatDate(v.shift_date), `${soTime(v.start_time)}–${soTime(v.end_time)}`, escapeHtml(v.staff_name || 'Unassigned'), escapeHtml(v.visit_type || '—')]), 'No upcoming visits on the Rota'), 'Rota', "showPage('rota')")}
+          ${soSection('✅ Recent visits', soTable(['Date', 'Carer', 'Planned', 'Clocked in / out', 'Status'], (recent.data || []).map(v => [formatDate(v.shift_date), escapeHtml(v.staff_name || '—'), `${soTime(v.start_time)}–${soTime(v.end_time)}`, v.clock_in_time ? `${ukClock(v.clock_in_time)}–${v.clock_out_time ? ukClock(v.clock_out_time) : '?'}` : '<span style="color:var(--muted);">not clocked</span>', escapeHtml(v.status || '—')]), 'No past visits on the Rota'), 'Call Monitoring', "showPage('calls')")}
+          ${soSection('📋 Latest daily notes', soTable(['Date', 'Carer', 'Note'], (notes.data || []).map(n => [formatDate(n.note_date || n.created_at) + (n.note_time ? ' ' + escapeHtml(n.note_time) : ''), escapeHtml(n.staff_name || '—'), soClip(n.note)]), 'No daily notes yet'), 'Daily Notes', "showPage('daily-notes')")}
+          ${soSection('💊 Medication', soTable(['Medicine', 'Dose', 'When'], activeMeds.map(m => [escapeHtml(m.medication_name || '—') + emarPackBadge(m), escapeHtml(m.dose || '—'), escapeHtml((m.times || []).join(', ') || m.frequency_type || '—')]), 'No medication recorded'), 'eMAR', "showPage('emar')")}
+          ${soSection('🚨 Incidents', soTable(['Date', 'Type', 'Severity', 'Status', 'What happened'], (incidents.data || []).map(i => [formatDate(i.incident_date || i.date_of_incident), escapeHtml(i.incident_type || '—'), escapeHtml(i.severity || '—'), escapeHtml(i.status || '—'), soClip(i.description || i.what_happened, 90)]), 'No incidents recorded'), 'Incidents', "showPage('incidents')")}`;
+      } else {
+        const [upcoming, recent, notes, training, mileage, sups] = await Promise.all([
+          db.from('rota_shifts').select('*').or(`staff_id.eq.${rec.id},staff_name.ilike.${pat}`).gte('shift_date', today).neq('status', 'cancelled').order('shift_date').order('start_time').limit(8),
+          db.from('rota_shifts').select('*').or(`staff_id.eq.${rec.id},staff_name.ilike.${pat}`).lt('shift_date', today).neq('status', 'cancelled').order('shift_date', { ascending: false }).limit(8),
+          db.from('daily_notes').select('note_date, created_at, resident_name, note').or(`staff_id.eq.${rec.id},staff_name.ilike.${pat}`).order('created_at', { ascending: false }).limit(6),
+          db.from('staff_training').select('training_name, completed_date, expiry_date').eq('staff_id', rec.id).order('expiry_date'),
+          db.from('mileage_claims').select('claim_date, miles, amount, status').or(`staff_id.eq.${rec.id},staff_name.ilike.${pat}`).order('claim_date', { ascending: false }).limit(6),
+          db.from('hub_supervisions').select('supervision_date, supervision_type, conducted_by, next_due').ilike('staff_name', pat).order('supervision_date', { ascending: false }).limit(3)
+        ]);
+        const tr = training.data || [];
+        const expired = tr.filter(t => t.expiry_date && t.expiry_date < today);
+        const lastSup = (sups.data || [])[0];
+        box.innerHTML = `
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+            <span class="badge badge-teal">${escapeHtml(rec.role || 'Staff')}</span>
+            ${(rec.status && rec.status.toLowerCase() !== 'active') ? `<span class="badge badge-amber">${escapeHtml(rec.status)}</span>` : ''}
+            <span style="font-size:13px;color:var(--muted);">Last supervision: <strong>${lastSup ? formatDate(lastSup.supervision_date) : 'none recorded'}</strong>${lastSup && lastSup.next_due ? ` · next due <strong>${formatDate(lastSup.next_due)}</strong>` : ''}</span>
+            <button class="btn btn-save" style="margin-left:auto;padding:6px 14px;font-size:13px;" onclick="closeModal('search-overview-modal'); showPage('staff'); viewStaff('${rec.id}')">Open staff profile</button>
+          </div>
+          ${soSection('🗓️ Upcoming visits', soTable(['Date', 'Time', 'Client', 'Type'], (upcoming.data || []).map(v => [formatDate(v.shift_date), `${soTime(v.start_time)}–${soTime(v.end_time)}`, escapeHtml(v.client_name || '—'), escapeHtml(v.visit_type || '—')]), 'No upcoming visits on the Rota'), 'Rota', "showPage('rota')")}
+          ${soSection('✅ Recent visits', soTable(['Date', 'Client', 'Planned', 'Clocked in / out', 'Status'], (recent.data || []).map(v => [formatDate(v.shift_date), escapeHtml(v.client_name || '—'), `${soTime(v.start_time)}–${soTime(v.end_time)}`, v.clock_in_time ? `${ukClock(v.clock_in_time)}–${v.clock_out_time ? ukClock(v.clock_out_time) : '?'}` : '<span style="color:var(--muted);">not clocked</span>', escapeHtml(v.status || '—')]), 'No past visits on the Rota'), 'Call Monitoring', "showPage('calls')")}
+          ${soSection(`🎓 Training ${expired.length ? `<span class="badge badge-red" style="margin-left:6px;">${expired.length} expired</span>` : ''}`, soTable(['Course', 'Completed', 'Expires'], tr.map(t => [escapeHtml(t.training_name || '—'), formatDate(t.completed_date), t.expiry_date && t.expiry_date < today ? `<span style="color:var(--red);font-weight:600;">${formatDate(t.expiry_date)}</span>` : formatDate(t.expiry_date)]), 'No training recorded'), '', '')}
+          ${soSection('📋 Daily notes written', soTable(['Date', 'Client', 'Note'], (notes.data || []).map(n => [formatDate(n.note_date || n.created_at), escapeHtml(n.resident_name || '—'), soClip(n.note, 100)]), 'No daily notes written yet'), 'Daily Notes', "showPage('daily-notes')")}
+          ${soSection('🚗 Mileage claims', soTable(['Date', 'Miles', 'Amount', 'Status'], (mileage.data || []).map(m => [formatDate(m.claim_date), escapeHtml(String(m.miles ?? '—')), '£' + (Number(m.amount) || 0).toFixed(2), escapeHtml(m.status || '—')]), 'No mileage claims'), 'Mileage', "showPage('mileage')")}`;
+      }
+    } catch (e) {
+      box.innerHTML = `<div style="color:var(--red);padding:12px;">Could not load: ${escapeHtml(e.message || String(e))}</div>`;
+    }
+  }
+
   function appSearchOpen(i) {
     const it = appSearchItems[i];
     if (!it) return;
