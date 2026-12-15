@@ -1449,8 +1449,8 @@
           <div class="card">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:8px;flex-wrap:wrap;"><div class="card-title" style="margin-bottom:0;">Partnerships &amp; professional contacts log</div>
               <div style="display:flex;gap:8px;align-items:center;"><select id="pt-filter" onchange="renderGovPartners()" style="border:1px solid var(--border);border-radius:8px;padding:8px 12px;font-size:13px;font-family:'DM Sans',sans-serif;"><option value="">All partner types</option></select><button class="btn-add" onclick="openPartnerModal()">+ Log contact</button></div></div>
-            <div class="table-wrap"><table><thead><tr><th>Date</th><th>Partner</th><th>Organisation / contact</th><th>How</th><th>Client</th><th>Purpose &amp; outcome</th><th>Follow-up</th><th></th></tr></thead>
-            <tbody id="partner-table"><tr><td colspan="8" style="text-align:center;padding:32px;color:var(--muted);">No contacts logged yet</td></tr></tbody></table></div>
+            <div class="table-wrap"><table><thead><tr><th>Date</th><th>Partner</th><th>Organisation / contact</th><th>How</th><th>Client</th><th>Purpose, outcome &amp; notes</th><th>Documents</th><th>Follow-up</th><th></th></tr></thead>
+            <tbody id="partner-table"><tr><td colspan="9" style="text-align:center;padding:32px;color:var(--muted);">No contacts logged yet</td></tr></tbody></table></div>
           </div>
         </div>
 
@@ -2465,6 +2465,12 @@
     <div class="form-group"><label>Client (if about a person)</label><input id="pt-resident" placeholder="Name" list="gov-residents-dl" /></div>
     <div class="form-group full"><label>Purpose — what was it about?</label><textarea id="pt-purpose" placeholder="e.g. Raised concern about pressure area; asked GP for medication review; care package review with social worker"></textarea></div>
     <div class="form-group full"><label>Outcome — what was agreed?</label><textarea id="pt-outcome" placeholder="e.g. District nurse visiting Thursday; care plan updated; visit times changed"></textarea></div>
+    <div class="form-group full"><label>Notes</label><textarea id="pt-notes" style="min-height:110px;" placeholder="Any further detail — conversation notes, names, reference numbers, next steps..."></textarea></div>
+    <div class="form-group full"><label>Documents</label>
+      <div id="pt-files-existing" style="margin-bottom:8px;"></div>
+      <label for="pt-file" style="display:block;border:2px dashed var(--border);border-radius:10px;padding:14px;text-align:center;cursor:pointer;font-size:13px;color:var(--muted);">📎 <span id="pt-file-label">Click to attach documents (letters, emails, referral forms, meeting notes)</span></label>
+      <input type="file" id="pt-file" multiple style="display:none;" onchange="ptFilesChosen(this)" />
+    </div>
     <div class="form-group"><label>Follow-up date</label><input type="date" id="pt-follow" /></div>
     <div class="form-group"><label>Logged by</label><input id="pt-by" placeholder="Name" list="gov-staff-dl" /></div>
   </div>
@@ -12373,24 +12379,58 @@ const TRAINING_MODULES = [
     set('pt-edit-id', id || ''); set('pt-date', r?.date || localISODate(new Date())); set('pt-type', r?.partner_type || PT_TYPES[0]);
     set('pt-org', r?.organisation); set('pt-contact', r?.contact_name); set('pt-method', r?.method || 'Phone call');
     set('pt-resident', r?.resident); set('pt-purpose', r?.purpose); set('pt-outcome', r?.outcome);
-    set('pt-follow', r?.follow_up); set('pt-by', r?.logged_by);
+    set('pt-follow', r?.follow_up); set('pt-by', r?.logged_by); set('pt-notes', r?.notes);
+    ptKeptFiles = Array.isArray(r?.files) ? [...r.files] : []; ptRemovedFiles = [];
+    document.getElementById('pt-file').value = ''; document.getElementById('pt-file-label').textContent = 'Click to attach documents (letters, emails, referral forms, meeting notes)';
+    renderPtExistingFiles();
     openGovModal('partner-modal');
+  }
+  let ptKeptFiles = [], ptRemovedFiles = [];
+  function ptFilesChosen(inp){
+    const fs = Array.from(inp.files || []);
+    const big = fs.filter(f => f.size > 20*1024*1024);
+    if (big.length) { alert('These files are over 20 MB and cannot be attached: ' + big.map(f => f.name).join(', ')); inp.value = ''; }
+    document.getElementById('pt-file-label').textContent = inp.files.length ? Array.from(inp.files).map(f => f.name).join(', ') : 'Click to attach documents (letters, emails, referral forms, meeting notes)';
+  }
+  function renderPtExistingFiles(){
+    const el = document.getElementById('pt-files-existing');
+    el.innerHTML = ptKeptFiles.map((f, i) => `<div style="display:flex;align-items:center;gap:8px;font-size:13px;padding:4px 0;"><button type="button" onclick="openMeetingFile('${escapeHtml(f.path)}')" style="background:none;border:none;color:var(--teal);cursor:pointer;padding:0;text-decoration:underline;">📄 ${escapeHtml(f.name)}</button><button type="button" title="Remove" onclick="ptRemoveFile(${i})" style="background:none;border:none;color:#dc2626;cursor:pointer;font-size:14px;">✕</button></div>`).join('');
+  }
+  function ptRemoveFile(i){
+    if (!confirm('Remove this document? It will be deleted when you save.')) return;
+    ptRemovedFiles.push(ptKeptFiles[i]); ptKeptFiles.splice(i, 1); renderPtExistingFiles();
   }
   async function savePartner(){
     const date = val('pt-date');
     if (!date) { alert('Please enter the date of the contact'); return; }
     if (!val('pt-org') && !val('pt-contact')) { alert('Please enter the organisation or the contact person'); return; }
     const id = val('pt-edit-id');
-    const payload = { date, partner_type: val('pt-type'), organisation: val('pt-org') || null, contact_name: val('pt-contact') || null, method: val('pt-method'), resident: val('pt-resident') || null, purpose: val('pt-purpose') || null, outcome: val('pt-outcome') || null, follow_up: val('pt-follow') || null, logged_by: val('pt-by') || null };
+    const uploaded = [];
+    for (const file of Array.from(document.getElementById('pt-file').files || [])) {
+      if (file.size > 20*1024*1024) continue;
+      const path = `partnerships/${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g,'_')}`;
+      const { error: ue } = await db.storage.from('documents').upload(path, file, { upsert: false });
+      if (ue) { alert('Upload failed for ' + file.name + ': ' + ue.message); continue; }
+      uploaded.push({ path, name: file.name });
+    }
+    const payload = { notes: val('pt-notes') || null, files: [...ptKeptFiles, ...uploaded], date, partner_type: val('pt-type'), organisation: val('pt-org') || null, contact_name: val('pt-contact') || null, method: val('pt-method'), resident: val('pt-resident') || null, purpose: val('pt-purpose') || null, outcome: val('pt-outcome') || null, follow_up: val('pt-follow') || null, logged_by: val('pt-by') || null };
     const res = id ? await db.from('governance_partnerships').update(payload).eq('id', id) : await db.from('governance_partnerships').insert([payload]);
-    if (res.error) { alert('Could not save contact: ' + res.error.message); return; }
+    if (res.error) {
+      if (uploaded.length) await db.storage.from('documents').remove(uploaded.map(f => f.path));
+      alert('Could not save contact: ' + res.error.message); return;
+    }
+    if (ptRemovedFiles.length) await db.storage.from('documents').remove(ptRemovedFiles.map(f => f.path));
+    ptRemovedFiles = [];
     closeGovModal('partner-modal');
     await loadGovPartners();
   }
   async function deleteGovPartner(id){
-    if (!confirm('Delete this contact record?')) return;
+    const rec = (govStore.partners || []).find(x => x.id === id);
+    const n = Array.isArray(rec?.files) ? rec.files.length : 0;
+    if (!confirm('Delete this contact record' + (n ? ` and its ${n} attached document${n>1?'s':''}` : '') + '?')) return;
     const { error } = await db.from('governance_partnerships').delete().eq('id', id);
     if (error) { alert('Could not delete: ' + error.message); return; }
+    if (n) await db.storage.from('documents').remove(rec.files.map(f => f.path));
     await loadGovPartners();
   }
   function renderGovPartners(){
@@ -12404,10 +12444,10 @@ const TRAINING_MODULES = [
     const tb = document.getElementById('partner-table'); if (!tb) return;
     const ft = document.getElementById('pt-filter')?.value || '';
     const rows = list.filter(r => !ft || r.partner_type === ft);
-    if (!rows.length) { tb.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:32px;color:var(--muted);">${list.length ? 'No contacts of this type' : 'No contacts logged yet'}</td></tr>`; return; }
+    if (!rows.length) { tb.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:32px;color:var(--muted);">${list.length ? 'No contacts of this type' : 'No contacts logged yet'}</td></tr>`; return; }
     tb.innerHTML = [...rows].sort((a,b) => new Date(b.date) - new Date(a.date)).map(r => {
       const due = r.follow_up && new Date(r.follow_up+'T00:00:00') <= today;
-      return `<tr><td>${govFmtDate(r.date)}</td><td><span class="badge badge-blue">${escapeHtml(r.partner_type||'—')}</span></td><td style="font-size:13px;">${escapeHtml(r.organisation||'—')}${r.contact_name?`<div style="font-size:11px;color:var(--muted);">${escapeHtml(r.contact_name)}</div>`:''}</td><td style="font-size:12px;">${escapeHtml(r.method||'—')}</td><td style="font-size:12px;">${escapeHtml(r.resident||'—')}</td><td style="font-size:12px;max-width:260px;">${escapeHtml(r.purpose||'—')}${r.outcome?`<div style="color:var(--teal-dark);margin-top:4px;">→ ${escapeHtml(r.outcome)}</div>`:''}</td><td>${r.follow_up?(due?`<span class="badge badge-amber">${govFmtDate(r.follow_up)}</span>`:govFmtDate(r.follow_up)):'—'}</td><td style="display:flex;gap:6px;"><button class="btn btn-save" style="padding:4px 10px;font-size:12px;" onclick="openPartnerModal('${r.id}')">Edit</button><button class="btn btn-danger" style="padding:4px 10px;font-size:12px;" onclick="deleteGovPartner('${r.id}')">Delete</button></td></tr>`;
+      return `<tr><td>${govFmtDate(r.date)}</td><td><span class="badge badge-blue">${escapeHtml(r.partner_type||'—')}</span></td><td style="font-size:13px;">${escapeHtml(r.organisation||'—')}${r.contact_name?`<div style="font-size:11px;color:var(--muted);">${escapeHtml(r.contact_name)}</div>`:''}</td><td style="font-size:12px;">${escapeHtml(r.method||'—')}</td><td style="font-size:12px;">${escapeHtml(r.resident||'—')}</td><td style="font-size:12px;max-width:260px;">${escapeHtml(r.purpose||'—')}${r.outcome?`<div style="color:var(--teal-dark);margin-top:4px;">→ ${escapeHtml(r.outcome)}</div>`:''}${r.notes?`<div style="color:var(--muted);margin-top:4px;white-space:pre-wrap;">Notes: ${escapeHtml(r.notes.length>160?r.notes.slice(0,160)+'…':r.notes)}</div>`:''}</td><td style="font-size:12px;">${(Array.isArray(r.files)&&r.files.length)?r.files.map(f=>`<button onclick="openMeetingFile('${escapeHtml(f.path)}')" title="${escapeHtml(f.name)}" style="display:block;background:none;border:none;color:var(--teal);font-size:12px;cursor:pointer;padding:2px 0;text-decoration:underline;text-align:left;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">📎 ${escapeHtml(f.name)}</button>`).join(''):'—'}</td><td>${r.follow_up?(due?`<span class="badge badge-amber">${govFmtDate(r.follow_up)}</span>`:govFmtDate(r.follow_up)):'—'}</td><td style="display:flex;gap:6px;"><button class="btn btn-save" style="padding:4px 10px;font-size:12px;" onclick="openPartnerModal('${r.id}')">Edit</button><button class="btn btn-danger" style="padding:4px 10px;font-size:12px;" onclick="deleteGovPartner('${r.id}')">Delete</button></td></tr>`;
     }).join('');
   }
 
