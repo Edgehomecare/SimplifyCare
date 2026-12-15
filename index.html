@@ -3010,6 +3010,7 @@
       <div class="form-group"><label>GP / 111 / 999 contacted?</label><select id="i-gp"><option value="">— Select —</option><option>999 called</option><option>111 called</option><option>GP informed</option><option>Not required</option></select></div>
       <div class="form-group full"><label>Office / manager informed?</label><select id="i-mgr"><option value="">— Select —</option><option>Yes — by phone</option><option>Not yet</option></select></div>
       <div id="inc-prompts" class="form-group full" style="display:none;"></div>
+      <div id="inc-review-guide" class="form-group full admin-only" style="display:none;"></div>
       <div class="form-group full admin-only" style="margin:6px 0 -4px;"><label style="font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);">Management review — office use</label></div>
       <div class="form-group admin-only"><label>CQC Notifiable?</label>
         <select id="i-cqc" onchange="incidentPrompts()"><option value="no">No</option><option value="yes">Yes</option><option value="unsure">Unsure</option></select>
@@ -3039,7 +3040,8 @@
     </div>
     <div class="form-actions">
       <button class="btn btn-cancel" onclick="closeModal('incident-modal')">Cancel</button>
-      <button class="btn btn-save" onclick="saveIncident()">Submit Report</button>
+      <button class="btn btn-save" id="inc-save-btn" onclick="saveIncident()">Submit Report</button>
+      <button class="btn btn-save admin-only" id="inc-close-btn" style="display:none;background:#15803d;" onclick="closeIncidentFromReview()">✓ Close incident</button>
     </div>
   </div>
 </div>
@@ -7579,7 +7581,7 @@ const TRAINING_MODULES = [
         <td style="white-space:normal;">${isAdmin ? incFlags(i) : '—'}</td>
         <td>${statusBadge(i.status)}</td>
         <td style="display:flex;gap:6px;">
-          ${isAdmin ? `<button class="btn btn-save" style="padding:5px 12px;font-size:12px;" onclick="editIncident('${i.id}')">Review</button>
+          ${isAdmin ? `<button class="btn btn-save" style="padding:5px 12px;font-size:12px;white-space:nowrap;" onclick="editIncident('${i.id}')">${i.status === 'closed' ? 'View' : 'Review &amp; close'}</button>
           <button class="btn btn-danger" style="padding:5px 12px;font-size:12px;" onclick="deleteIncident('${i.id}')">Delete</button>` : '<span style="font-size:12px;color:var(--muted);">Sent to office</span>'}
         </td>
       </tr>`).join('');
@@ -7598,6 +7600,7 @@ const TRAINING_MODULES = [
     document.getElementById('inc-modal-title').textContent = 'Report Incident';
     govLoadLookups();
     incidentPrompts();
+    incReviewMode(false);
     openModal('incident-modal');
   }
 
@@ -7625,7 +7628,43 @@ const TRAINING_MODULES = [
     box.style.display = '';
     box.innerHTML = `<div style="background:#fef3c7;border:1px solid #fde68a;border-radius:8px;padding:10px 14px;font-size:13px;color:var(--navy);display:flex;flex-direction:column;gap:6px;">${msgs.map(m => `<div>${m}</div>`).join('')}</div>`;
   }
-  document.addEventListener('change', e => { if (e.target && e.target.id === 'i-type') incidentPrompts(); });
+  document.addEventListener('change', e => {
+    if (e.target && e.target.id === 'i-type') incidentPrompts();
+    if (e.target && e.target.id === 'i-status') {
+      if (e.target.value === 'closed' && !val('i-closed')) document.getElementById('i-closed').value = localISODate(new Date());
+      if (e.target.value !== 'closed') document.getElementById('i-closed').value = '';
+    }
+  });
+  function incReviewMode(isReview, status) {
+    const closed = status === 'closed';
+    document.getElementById('inc-save-btn').textContent = isReview ? (closed ? 'Save changes' : 'Save review (keep open)') : 'Submit Report';
+    const cb = document.getElementById('inc-close-btn');
+    cb.style.display = (isReview && !closed && currentRole === 'admin') ? '' : 'none';
+    const g = document.getElementById('inc-review-guide');
+    if (!isReview || currentRole !== 'admin') { g.style.display = 'none'; g.innerHTML = ''; return; }
+    g.style.display = '';
+    g.innerHTML = closed
+      ? `<div style="background:#dcfce7;border:1px solid #bbf7d0;border-radius:8px;padding:10px 14px;font-size:13px;color:var(--navy);">✓ This incident is <strong>closed</strong>${val('i-closed') ? ' (' + formatDate(val('i-closed')) + ')' : ''}. To reopen it, change Status at the bottom and save.</div>`
+      : `<div style="background:var(--teal-light);border:1px solid #99d8cc;border-radius:8px;padding:10px 14px;font-size:13px;color:var(--navy);line-height:1.5;"><strong>To review and close:</strong> complete the management review below (notifications, investigation, root cause, lessons learned, follow-up actions), then press <strong>✓ Close incident</strong> at the bottom. Use <em>Save review (keep open)</em> if you need to come back to it.</div>`;
+  }
+  async function closeIncidentFromReview() {
+    const missing = [];
+    if (!val('i-investigation')) missing.push('Investigation');
+    if (!val('i-lessons')) missing.push('Lessons learned');
+    const warn = [];
+    if (val('i-cqc') === 'yes' && !val('i-cqc-date')) warn.push('it is marked CQC notifiable but no date sent is recorded');
+    if (val('i-cqc') === 'unsure') warn.push('CQC notifiable is still marked "Unsure"');
+    if (val('i-doc') === 'Yes' && !val('i-doc-written')) warn.push('Duty of Candour applies but the written notice date is not recorded');
+    if (/Moderate|Severe|Death/.test(val('i-harm')) && !val('i-doc')) warn.push('harm is ' + val('i-harm').toLowerCase() + ' but Duty of Candour has not been assessed');
+    if (val('i-riddor') === 'Yes' && !val('i-riddor-date')) warn.push('RIDDOR is marked reportable but no date reported is recorded');
+    let msg = 'Close this incident?';
+    if (missing.length) msg += '\n\nNot yet completed: ' + missing.join(', ') + '. CQC will expect to see how incidents were reviewed and what was learned.';
+    if (warn.length) msg += '\n\nPlease check: ' + warn.join('; ') + '.';
+    if (!confirm(msg)) return;
+    document.getElementById('i-status').value = 'closed';
+    if (!val('i-closed')) document.getElementById('i-closed').value = localISODate(new Date());
+    await saveIncident();
+  }
 
   async function saveIncident() {
     const isAdmin = currentRole === 'admin';
@@ -7652,6 +7691,7 @@ const TRAINING_MODULES = [
       loadIncidents();
       return;
     }
+    if (editId && payload.status === 'closed' && typeof showToast === 'function') showToast('Incident closed');
     if (document.getElementById('i-to-actions').checked && payload.follow_up_actions) {
       const pr = /Severe|Death|Moderate/.test(payload.harm_level || '') ? 'High' : 'Medium';
       await createGovActionsFromText(payload.follow_up_actions, 'Incident', pr, `Incident ${formatDate(payload.incident_date)} — ${payload.incident_type}`);
@@ -7676,8 +7716,9 @@ const TRAINING_MODULES = [
     document.getElementById('i-edit-id').value = id;
     document.getElementById('i-sfg-id').value = i.safeguarding_id || '';
     document.getElementById('i-to-actions').checked = false;
-    document.getElementById('inc-modal-title').textContent = 'Incident — management review';
+    document.getElementById('inc-modal-title').textContent = i.status === 'closed' ? 'Incident — closed' : 'Incident — review & close';
     incidentPrompts();
+    incReviewMode(true, i.status || 'open');
     openModal('incident-modal');
   }
 
