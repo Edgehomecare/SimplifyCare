@@ -343,7 +343,7 @@
 
     <div id="fp-notes-card" style="display:none;margin-top:16px;background:white;border-radius:14px;padding:24px;box-shadow:0 4px 20px rgba(0,0,0,0.08);">
       <h2 style="margin:0 0 4px;font-size:18px;">Daily notes</h2>
-      <p style="margin:0 0 10px;font-size:13px;color:var(--muted,#6b7280);">Last 14 days, written by the care team</p>
+      <p style="margin:0 0 10px;font-size:13px;color:var(--muted,#6b7280);">Recent notes written by the care team</p>
       <div id="fp-notes-list"></div>
       <p style="margin:14px 0 0;font-size:12px;color:var(--muted,#6b7280);">Questions about anything here? Please call the office rather than asking carers during visits.</p>
     </div>
@@ -4704,7 +4704,7 @@ const TRAINING_MODULES = [
     const on = !!r.family_portal_notes_enabled;
     const basisLabel = basis === 'consent' ? "client's consent" : 'verified LPA';
     const statusLine = on
-      ? `<span class="badge badge-green">Daily notes shared</span> <span style="font-size:12px;">on the basis of the ${basisLabel}, since ${formatDate((r.family_portal_notes_enabled_at || '').slice(0,10))} (only notes written from then on, last 14 days)</span>`
+      ? `<span class="badge badge-green">Daily notes shared</span> <span style="font-size:12px;">on the basis of the ${basisLabel}, since ${formatDate((r.family_portal_notes_enabled_at || '').slice(0,10))} (${r.family_portal_notes_from ? 'showing shareable notes from ' + formatDate(r.family_portal_notes_from) : 'only notes written from then on, last 14 days'})</span>`
       : `<span class="badge badge-amber">Daily notes not shared</span>`;
     return `
       <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);color:var(--navy);">
@@ -4761,6 +4761,15 @@ const TRAINING_MODULES = [
             ? `<button class="btn btn-cancel" style="padding:5px 10px;font-size:12px;color:var(--red);" onclick="setFamilyNotesSharing('${r.id}', false)">Stop sharing daily notes</button>`
             : `<button class="btn btn-save" style="padding:5px 10px;font-size:12px;${ready ? '' : 'opacity:0.6;'}" onclick="${ready ? `setFamilyNotesSharing('${r.id}', true)` : `showToast('Fill in the details above and press Save first.', true)`}">Share daily notes</button>`}
         </div>
+        ${on ? `<div style="margin-top:14px;padding:12px;border:1px solid var(--border);border-radius:8px;background:#f8fafc;">
+          <div style="font-weight:600;font-size:13px;margin-bottom:4px;">Show notes from (optional)</div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">Leave blank to show only notes written since sharing began, for the last 14 days. Set an earlier date only if ${basis === 'consent' ? 'the client has agreed' : 'it is within what the LPA allows'} for past notes to be shared, and record that in their consent details.</div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <input type="date" id="fp-from" value="${v(r.family_portal_notes_from)}" style="max-width:180px;" />
+            <button class="btn btn-cancel" style="padding:5px 10px;font-size:12px;" onclick="saveFamilyNotesFrom('${r.id}')">Save date</button>
+            ${r.family_portal_notes_from ? `<button class="btn btn-cancel" style="padding:5px 10px;font-size:12px;" onclick="document.getElementById('fp-from').value='';saveFamilyNotesFrom('${r.id}')">Clear</button>` : ''}
+          </div>
+        </div>` : ''}
         <div style="margin-top:12px;font-weight:600;font-size:12px;">Recent portal views</div>
         <div id="fp-access-log" style="font-size:12px;color:var(--muted);">Loading...</div>
       </div>`;
@@ -4828,10 +4837,20 @@ const TRAINING_MODULES = [
     } else if (!confirm('Stop sharing daily notes? The family will still see visit times.')) return;
     const payload = turnOn
       ? { family_portal_notes_enabled: true, family_portal_notes_enabled_at: new Date().toISOString() }
-      : { family_portal_notes_enabled: false };
+      : { family_portal_notes_enabled: false, family_portal_notes_from: null };
     const { data, error } = await db.from('residents').update(payload).eq('id', residentId).select().single();
     if (error) { showToast('Could not update: ' + error.message, true); return; }
     showToast(turnOn ? 'Daily notes now shared' : 'Daily notes no longer shared');
+    renderFamilyPortalCard(data);
+  }
+
+  async function saveFamilyNotesFrom(residentId) {
+    const d = document.getElementById('fp-from').value || null;
+    if (d && d > localISODate(new Date())) { showToast('The date cannot be in the future.', true); return; }
+    if (d && !confirm('Show the family all shareable daily notes from ' + formatDate(d) + '?\n\nOnly do this if the client (or their attorney) has agreed that earlier notes can be shared. Notes about safeguarding, incidents, body maps and skin integrity are never shown.')) return;
+    const { data, error } = await db.from('residents').update({ family_portal_notes_from: d }).eq('id', residentId).select().single();
+    if (error) { showToast('Could not save: ' + error.message, true); return; }
+    showToast(d ? 'Family will see notes from ' + formatDate(d) : 'Back to the standard 14-day view');
     renderFamilyPortalCard(data);
   }
 
