@@ -1247,6 +1247,7 @@
           <button class="gov-tab" onclick="showGovSection('risks',this)">Risk register</button>
           <button class="gov-tab" onclick="showGovSection('safeguarding',this)">Safeguarding</button>
           <button class="gov-tab" onclick="showGovSection('meetings',this)">Meeting minutes</button>
+          <button class="gov-tab" onclick="showGovSection('partners',this)">Partnerships</button>
           <button class="gov-tab" onclick="showGovSection('draftfw',this)" style="border:1px dashed #f59e0b;">Draft new framework (prep)</button>
         </div>
 
@@ -1437,6 +1438,22 @@
         </div>
 
 
+        <!-- PARTNERSHIPS LOG -->
+        <div id="gov-partners" class="gov-section">
+          <div style="background:var(--teal-light);border:1px solid #99d8cc;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px;color:var(--navy);">Record contact with GPs, district nurses, social workers, commissioners, pharmacies and other professionals. This is evidence of joined-up care for CQC (Responsive and Well-led).</div>
+          <div class="stats-grid">
+            <div class="stat-card teal"><div class="label">Contacts this month</div><div class="value" id="pt-month">—</div><div class="sub">logged</div></div>
+            <div class="stat-card green"><div class="label">Organisations</div><div class="value" id="pt-orgs">—</div><div class="sub">in the last 12 months</div></div>
+            <div class="stat-card amber"><div class="label">Follow-ups due</div><div class="value" id="pt-due">—</div><div class="sub">today or overdue</div></div>
+          </div>
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:8px;flex-wrap:wrap;"><div class="card-title" style="margin-bottom:0;">Partnerships &amp; professional contacts log</div>
+              <div style="display:flex;gap:8px;align-items:center;"><select id="pt-filter" onchange="renderGovPartners()" style="border:1px solid var(--border);border-radius:8px;padding:8px 12px;font-size:13px;font-family:'DM Sans',sans-serif;"><option value="">All partner types</option></select><button class="btn-add" onclick="openPartnerModal()">+ Log contact</button></div></div>
+            <div class="table-wrap"><table><thead><tr><th>Date</th><th>Partner</th><th>Organisation / contact</th><th>How</th><th>Client</th><th>Purpose &amp; outcome</th><th>Follow-up</th><th></th></tr></thead>
+            <tbody id="partner-table"><tr><td colspan="8" style="text-align:center;padding:32px;color:var(--muted);">No contacts logged yet</td></tr></tbody></table></div>
+          </div>
+        </div>
+
         <!-- DRAFT CQC ADULT SOCIAL CARE FRAMEWORK (preparation only) -->
         <div id="gov-draftfw" class="gov-section">
           <div style="background:#fef3c7;border:1px solid #fcd34d;border-radius:10px;padding:14px 18px;margin-bottom:20px;display:flex;gap:12px;align-items:flex-start;">
@@ -1493,7 +1510,7 @@
               <tr><td style="font-weight:600;color:var(--navy);">Workforce equity and culture</td><td><button type="button" style="display:inline-block;margin:3px 6px 3px 0;padding:4px 10px;border-radius:14px;font-size:12px;font-family:'DM Sans',sans-serif;border:1px solid #99d8cc;background:var(--teal-light);color:var(--teal-dark);cursor:pointer;" onclick="govJump('supervisions')">Supervisions</button><button type="button" style="display:inline-block;margin:3px 6px 3px 0;padding:4px 10px;border-radius:14px;font-size:12px;font-family:'DM Sans',sans-serif;border:1px solid #99d8cc;background:var(--teal-light);color:var(--teal-dark);cursor:pointer;" onclick="showPage('staff')">Staff training records</button><div style="margin-top:6px;font-size:12px;color:#92400e;background:#fef3c7;border-radius:6px;padding:6px 10px;">Possible gap: Consider a short annual staff survey and keep the results here.</div></td></tr>
               <tr><td style="font-weight:600;color:var(--navy);">Capable and compassionate leaders</td><td><button type="button" style="display:inline-block;margin:3px 6px 3px 0;padding:4px 10px;border-radius:14px;font-size:12px;font-family:'DM Sans',sans-serif;border:1px solid #99d8cc;background:var(--teal-light);color:var(--teal-dark);cursor:pointer;" onclick="govJump('supervisions')">Supervisions</button><button type="button" style="display:inline-block;margin:3px 6px 3px 0;padding:4px 10px;border-radius:14px;font-size:12px;font-family:'DM Sans',sans-serif;border:1px solid #99d8cc;background:var(--teal-light);color:var(--teal-dark);cursor:pointer;" onclick="govJump('meetings')">Meeting minutes</button></td></tr>
               <tr><td style="font-weight:600;color:var(--navy);">Governance and management</td><td><button type="button" style="display:inline-block;margin:3px 6px 3px 0;padding:4px 10px;border-radius:14px;font-size:12px;font-family:'DM Sans',sans-serif;border:1px solid #99d8cc;background:var(--teal-light);color:var(--teal-dark);cursor:pointer;" onclick="govJump('overview')">Overview</button><button type="button" style="display:inline-block;margin:3px 6px 3px 0;padding:4px 10px;border-radius:14px;font-size:12px;font-family:'DM Sans',sans-serif;border:1px solid #99d8cc;background:var(--teal-light);color:var(--teal-dark);cursor:pointer;" onclick="govJump('kpis')">Monthly KPIs</button><button type="button" style="display:inline-block;margin:3px 6px 3px 0;padding:4px 10px;border-radius:14px;font-size:12px;font-family:'DM Sans',sans-serif;border:1px solid #99d8cc;background:var(--teal-light);color:var(--teal-dark);cursor:pointer;" onclick="govJump('audits')">Audit log</button><button type="button" style="display:inline-block;margin:3px 6px 3px 0;padding:4px 10px;border-radius:14px;font-size:12px;font-family:'DM Sans',sans-serif;border:1px solid #99d8cc;background:var(--teal-light);color:var(--teal-dark);cursor:pointer;" onclick="showPage('cqc')">CQC Compliance Dashboard</button></td></tr>
-              <tr><td style="font-weight:600;color:var(--navy);">Partnerships and communities</td><td><button type="button" style="display:inline-block;margin:3px 6px 3px 0;padding:4px 10px;border-radius:14px;font-size:12px;font-family:'DM Sans',sans-serif;border:1px solid #99d8cc;background:var(--teal-light);color:var(--teal-dark);cursor:pointer;" onclick="govJump('meetings')">Meeting minutes</button><div style="margin-top:6px;font-size:12px;color:#92400e;background:#fef3c7;border-radius:6px;padding:6px 10px;">Possible gap: Consider logging contact with GPs, district nurses, social workers and commissioners.</div></td></tr>
+              <tr><td style="font-weight:600;color:var(--navy);">Partnerships and communities</td><td><button type="button" style="display:inline-block;margin:3px 6px 3px 0;padding:4px 10px;border-radius:14px;font-size:12px;font-family:'DM Sans',sans-serif;border:1px solid #99d8cc;background:var(--teal-light);color:var(--teal-dark);cursor:pointer;" onclick="govJump('meetings')">Meeting minutes</button><button type="button" style="display:inline-block;margin:3px 6px 3px 0;padding:4px 10px;border-radius:14px;font-size:12px;font-family:'DM Sans',sans-serif;border:1px solid #99d8cc;background:var(--teal-light);color:var(--teal-dark);cursor:pointer;" onclick="govJump('partners')">Partnerships log</button></td></tr>
               <tr><td style="font-weight:600;color:var(--navy);">Improvement, innovation and learning</td><td><button type="button" style="display:inline-block;margin:3px 6px 3px 0;padding:4px 10px;border-radius:14px;font-size:12px;font-family:'DM Sans',sans-serif;border:1px solid #99d8cc;background:var(--teal-light);color:var(--teal-dark);cursor:pointer;" onclick="govJump('actions')">Action plans</button><button type="button" style="display:inline-block;margin:3px 6px 3px 0;padding:4px 10px;border-radius:14px;font-size:12px;font-family:'DM Sans',sans-serif;border:1px solid #99d8cc;background:var(--teal-light);color:var(--teal-dark);cursor:pointer;" onclick="showPage('incidents')">Incidents (lessons learned)</button><button type="button" style="display:inline-block;margin:3px 6px 3px 0;padding:4px 10px;border-radius:14px;font-size:12px;font-family:'DM Sans',sans-serif;border:1px solid #99d8cc;background:var(--teal-light);color:var(--teal-dark);cursor:pointer;" onclick="govJump('audits')">Audit log</button></td></tr>
             </tbody></table></div>
           </div>
@@ -2434,6 +2451,24 @@
     <div class="form-group full"><label>Learning — what changed as a result?</label><textarea id="sfg-learning" placeholder="Policy updates, training, process changes..."></textarea></div>
   </div>
   <div class="form-actions"><button class="btn btn-cancel" onclick="closeGovModal('sfg-modal')">Cancel</button><button class="btn btn-save" onclick="saveSafeguarding()">Save</button></div>
+</div></div>
+
+<div id="partner-modal" class="modal-overlay"><div class="modal" style="max-width:720px;">
+  <div class="modal-header"><h2 id="partner-modal-title">Log professional contact</h2><button class="modal-close" onclick="closeGovModal('partner-modal')">✕</button></div>
+  <input type="hidden" id="pt-edit-id" />
+  <div class="form-grid">
+    <div class="form-group"><label>Date *</label><input type="date" id="pt-date" /></div>
+    <div class="form-group"><label>Partner type</label><select id="pt-type"></select></div>
+    <div class="form-group"><label>Organisation</label><input id="pt-org" placeholder="e.g. Bensham GP Practice, Gateshead Council" /></div>
+    <div class="form-group"><label>Contact person / role</label><input id="pt-contact" placeholder="e.g. Dr Patel, district nurse team lead" /></div>
+    <div class="form-group"><label>How</label><select id="pt-method"><option>Phone call</option><option>Email</option><option>Meeting</option><option>Visit</option><option>Multi-disciplinary / case review</option><option>Letter / referral form</option><option>Other</option></select></div>
+    <div class="form-group"><label>Client (if about a person)</label><input id="pt-resident" placeholder="Name" list="gov-residents-dl" /></div>
+    <div class="form-group full"><label>Purpose — what was it about?</label><textarea id="pt-purpose" placeholder="e.g. Raised concern about pressure area; asked GP for medication review; care package review with social worker"></textarea></div>
+    <div class="form-group full"><label>Outcome — what was agreed?</label><textarea id="pt-outcome" placeholder="e.g. District nurse visiting Thursday; care plan updated; visit times changed"></textarea></div>
+    <div class="form-group"><label>Follow-up date</label><input type="date" id="pt-follow" /></div>
+    <div class="form-group"><label>Logged by</label><input id="pt-by" placeholder="Name" list="gov-staff-dl" /></div>
+  </div>
+  <div class="form-actions"><button class="btn btn-cancel" onclick="closeGovModal('partner-modal')">Cancel</button><button class="btn btn-save" onclick="savePartner()">Save</button></div>
 </div></div>
 
 <div id="meeting-modal" class="modal-overlay"><div class="modal">
@@ -10931,7 +10966,7 @@ const TRAINING_MODULES = [
   const govStore = {
     policies: [], kpis: [], audits: [], actions: [],
     complaints: [], compliments: [], // loaded from Supabase — see loadGovComplaints()
-    medAudits: [], supervisions: [], risks: [], safeguarding: [], meetings: [],
+    medAudits: [], supervisions: [], risks: [], safeguarding: [], meetings: [], partners: [],
     schedule: [], qa: [], medComp: [], incidents: [],
   };
   let govResidentNames = [], govStaffList = [];
@@ -11037,6 +11072,7 @@ const TRAINING_MODULES = [
     govStore.schedule.filter(s=>s.active!==false&&s.next_due&&d8(s.next_due)>=today&&d8(s.next_due)<=soon).forEach(s=>alerts.push({level:'amber',text:`${s.kind==='qa'?'Quality check':'Audit'} due soon: ${s.title} — ${govFmtDate(s.next_due)}`}));
     govStore.actions.filter(a=>a.status!=='Completed'&&a.due).forEach(a=>{ const d=new Date(a.due); const t=(a.desc||'').slice(0,70); if(d<today) alerts.push({level:'red',text:`Action overdue: "${t}" — was due ${govFmtDate(a.due)}`}); else if(d<=soon) alerts.push({level:'amber',text:`Action due soon: "${t}" — due ${govFmtDate(a.due)}`}); });
     govStore.medComp.forEach(m=>{ if(m.next_due&&d8(m.next_due)<today) alerts.push({level:'red',text:`Medication competency reassessment overdue: ${m.staff_name}`}); });
+    (govStore.partners||[]).filter(r=>r.follow_up&&d8(r.follow_up)<=today).forEach(r=>alerts.push({level:'amber',text:`Partner follow-up due: ${r.organisation||r.contact_name||r.partner_type}${r.resident?' ('+r.resident+')':''} — ${govFmtDate(r.follow_up)}`}));
     govStore.risks.filter(r=>r.status!=='Closed'&&r.review&&d8(r.review)<today).forEach(r=>alerts.push({level:'amber',text:`Risk review overdue: ${(r.desc||'').slice(0,70)}`}));
     govStore.complaints.filter(c=>c.status==='Open'&&c.due).forEach(c=>{ if(new Date(c.due)<today) alerts.push({level:'red',text:`Complaint response overdue — received ${govFmtDate(c.date)}`}); });
     govStore.policies.filter(p=>p.due).forEach(p=>{ const d=new Date(p.due); if(d<today) alerts.push({level:'red',text:`Policy overdue for review: ${p.name}`}); else if(d<=new Date(today.getTime()+30*86400000)) alerts.push({level:'amber',text:`Policy review due soon: ${p.name} — due ${govFmtDate(p.due)}`}); });
@@ -12318,6 +12354,63 @@ const TRAINING_MODULES = [
   function renderGovSafeguarding(){ const tb=document.getElementById('sfg-table'); if(!govStore.safeguarding.length){tb.innerHTML='<tr><td colspan="9" style="text-align:center;padding:32px;color:var(--muted);">No safeguarding concerns recorded</td></tr>';return;} tb.innerHTML=[...govStore.safeguarding].sort((a,b)=>new Date(b.date)-new Date(a.date)).map(s=>{ const needCqc=govSfgNeedsCqc(s); return `<tr><td>${govFmtDate(s.date)}</td><td>${escapeHtml(s.resident||'—')}</td><td><span class="badge badge-red">${escapeHtml(s.type||'—')}</span></td><td>${escapeHtml(s.local_authority||'—')}</td><td style="font-size:12px;">${escapeHtml(s.la_reference||'—')}</td><td style="font-size:12px;">${escapeHtml(s.stage||'Concern raised')}</td><td>${s.cqc_notified_date?govFmtDate(s.cqc_notified_date):needCqc?'<span class="badge badge-amber">Not recorded</span>':'—'}</td><td>${govStatusBadge(s.status)}</td><td style="display:flex;gap:6px;"><button class="btn btn-save" style="padding:4px 10px;font-size:12px;" onclick="openSfgModal('${s.id}')">Update</button><button class="btn btn-danger" style="padding:4px 10px;font-size:12px;" onclick="deleteGovSafeguarding('${s.id}')">Delete</button></td></tr>`; }).join(''); }
 
   // Meetings
+  // Partnerships & professional contacts
+  const PT_TYPES = ['GP surgery','District / community nurses','Social worker','Commissioner / local authority','Pharmacy','Hospital / discharge team','Occupational therapy / physio','Mental health team','Speech & language / dietitian','Family / advocate','Voluntary & community group','Other professional'];
+  async function loadGovPartners(){
+    const { data, error } = await db.from('governance_partnerships').select('*').order('date', { ascending: false });
+    if (!error) govStore.partners = data || [];
+    const f = document.getElementById('pt-filter');
+    if (f && f.options.length < 2) f.innerHTML = '<option value="">All partner types</option>' + PT_TYPES.map(t => `<option>${t}</option>`).join('');
+    renderGovPartners();
+    updateGovOverview();
+  }
+  function openPartnerModal(id){
+    govLoadLookups();
+    const r = id ? (govStore.partners || []).find(x => x.id === id) : null;
+    document.getElementById('pt-type').innerHTML = PT_TYPES.map(t => `<option>${t}</option>`).join('');
+    document.getElementById('partner-modal-title').textContent = id ? 'Edit professional contact' : 'Log professional contact';
+    const set=(fid,v)=>document.getElementById(fid).value = v ?? '';
+    set('pt-edit-id', id || ''); set('pt-date', r?.date || localISODate(new Date())); set('pt-type', r?.partner_type || PT_TYPES[0]);
+    set('pt-org', r?.organisation); set('pt-contact', r?.contact_name); set('pt-method', r?.method || 'Phone call');
+    set('pt-resident', r?.resident); set('pt-purpose', r?.purpose); set('pt-outcome', r?.outcome);
+    set('pt-follow', r?.follow_up); set('pt-by', r?.logged_by);
+    openGovModal('partner-modal');
+  }
+  async function savePartner(){
+    const date = val('pt-date');
+    if (!date) { alert('Please enter the date of the contact'); return; }
+    if (!val('pt-org') && !val('pt-contact')) { alert('Please enter the organisation or the contact person'); return; }
+    const id = val('pt-edit-id');
+    const payload = { date, partner_type: val('pt-type'), organisation: val('pt-org') || null, contact_name: val('pt-contact') || null, method: val('pt-method'), resident: val('pt-resident') || null, purpose: val('pt-purpose') || null, outcome: val('pt-outcome') || null, follow_up: val('pt-follow') || null, logged_by: val('pt-by') || null };
+    const res = id ? await db.from('governance_partnerships').update(payload).eq('id', id) : await db.from('governance_partnerships').insert([payload]);
+    if (res.error) { alert('Could not save contact: ' + res.error.message); return; }
+    closeGovModal('partner-modal');
+    await loadGovPartners();
+  }
+  async function deleteGovPartner(id){
+    if (!confirm('Delete this contact record?')) return;
+    const { error } = await db.from('governance_partnerships').delete().eq('id', id);
+    if (error) { alert('Could not delete: ' + error.message); return; }
+    await loadGovPartners();
+  }
+  function renderGovPartners(){
+    const list = govStore.partners || [];
+    const today = govToday(); const ym = localISODate(new Date()).slice(0,7);
+    const yearAgo = new Date(today.getTime() - 365*86400000);
+    const setTxt = (i,v) => { const e = document.getElementById(i); if (e) e.textContent = v; };
+    setTxt('pt-month', list.filter(r => (r.date||'').slice(0,7) === ym).length);
+    setTxt('pt-orgs', new Set(list.filter(r => r.date && new Date(r.date+'T00:00:00') >= yearAgo).map(r => (r.organisation||r.contact_name||'').trim().toLowerCase()).filter(Boolean)).size);
+    setTxt('pt-due', list.filter(r => r.follow_up && new Date(r.follow_up+'T00:00:00') <= today).length);
+    const tb = document.getElementById('partner-table'); if (!tb) return;
+    const ft = document.getElementById('pt-filter')?.value || '';
+    const rows = list.filter(r => !ft || r.partner_type === ft);
+    if (!rows.length) { tb.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:32px;color:var(--muted);">${list.length ? 'No contacts of this type' : 'No contacts logged yet'}</td></tr>`; return; }
+    tb.innerHTML = [...rows].sort((a,b) => new Date(b.date) - new Date(a.date)).map(r => {
+      const due = r.follow_up && new Date(r.follow_up+'T00:00:00') <= today;
+      return `<tr><td>${govFmtDate(r.date)}</td><td><span class="badge badge-blue">${escapeHtml(r.partner_type||'—')}</span></td><td style="font-size:13px;">${escapeHtml(r.organisation||'—')}${r.contact_name?`<div style="font-size:11px;color:var(--muted);">${escapeHtml(r.contact_name)}</div>`:''}</td><td style="font-size:12px;">${escapeHtml(r.method||'—')}</td><td style="font-size:12px;">${escapeHtml(r.resident||'—')}</td><td style="font-size:12px;max-width:260px;">${escapeHtml(r.purpose||'—')}${r.outcome?`<div style="color:var(--teal-dark);margin-top:4px;">→ ${escapeHtml(r.outcome)}</div>`:''}</td><td>${r.follow_up?(due?`<span class="badge badge-amber">${govFmtDate(r.follow_up)}</span>`:govFmtDate(r.follow_up)):'—'}</td><td style="display:flex;gap:6px;"><button class="btn btn-save" style="padding:4px 10px;font-size:12px;" onclick="openPartnerModal('${r.id}')">Edit</button><button class="btn btn-danger" style="padding:4px 10px;font-size:12px;" onclick="deleteGovPartner('${r.id}')">Delete</button></td></tr>`;
+    }).join('');
+  }
+
   async function loadGovMeetings(){
     const { data, error } = await db.from('governance_meetings').select('*').order('date', { ascending: false });
     if (!error) govStore.meetings = (data || []).map(m => ({ ...m, actions: m.actions_text, filePath: m.file_path }));
@@ -12549,7 +12642,7 @@ const TRAINING_MODULES = [
     updateGovOverview();
     loadGovPolicies(); loadGovKPIs(); loadGovAudits(); loadGovActions();
     loadGovComplaints(); loadGovMed(); loadGovSupervisions();
-    loadGovRisks(); loadGovSafeguarding(); loadGovMeetings();
+    loadGovRisks(); loadGovSafeguarding(); loadGovMeetings(); loadGovPartners();
     loadGovSchedule(); loadGovQA(); loadGovIncidents();
   }
 
