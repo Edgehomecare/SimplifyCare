@@ -3032,6 +3032,10 @@
       <div class="form-group full admin-only"><label>Root cause / contributing factors</label><textarea id="i-rootcause" placeholder="Why did this happen? People, process, environment, equipment..."></textarea></div>
       <div class="form-group full admin-only"><label>Lessons learned</label><textarea id="i-lessons" placeholder="What will we do differently? How has this been shared with the team?"></textarea></div>
       <div class="form-group full admin-only"><label>Follow-up actions</label><textarea id="i-followup" placeholder="One action per line — these can be sent to the Action plan"></textarea></div>
+      <div class="form-group full admin-only" style="margin:6px 0 -4px;"><label style="font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);">Manager review &amp; sign-off</label></div>
+      <div class="form-group admin-only"><label>Reviewed by</label><input id="i-reviewed-by" placeholder="Name and role" list="gov-staff-dl" /></div>
+      <div class="form-group admin-only"><label>Review date</label><input type="date" id="i-review-date" /></div>
+      <div class="form-group full admin-only"><label>Review comments</label><textarea id="i-review-notes" style="min-height:90px;" placeholder="Manager's overall review: was the response appropriate, is the person safe now, has the care plan or risk assessment been updated, is anything still outstanding?"></textarea></div>
       <div class="form-group admin-only"><label>Status</label>
         <select id="i-status"><option value="open">Open</option><option value="investigating">Investigating</option><option value="closed">Closed</option></select>
       </div>
@@ -7536,7 +7540,8 @@ const TRAINING_MODULES = [
     'i-doc':'doc_applies','i-doc-verbal':'doc_verbal_date','i-doc-written':'doc_written_date',
     'i-riddor':'riddor','i-riddor-date':'riddor_reported_date','i-sfg':'safeguarding_referral',
     'i-investigation':'investigation','i-rootcause':'root_cause','i-lessons':'lessons_learned',
-    'i-followup':'follow_up_actions','i-status':'status','i-closed':'closed_date'
+    'i-followup':'follow_up_actions','i-status':'status','i-closed':'closed_date',
+    'i-reviewed-by':'reviewed_by','i-review-date':'review_date','i-review-notes':'review_notes'
   };
   let _incidentsCache = [];
 
@@ -7579,7 +7584,7 @@ const TRAINING_MODULES = [
         <td>${incHarmBadge(i)}</td>
         <td>${escapeHtml(i.reported_by || '—')}</td>
         <td style="white-space:normal;">${isAdmin ? incFlags(i) : '—'}</td>
-        <td>${statusBadge(i.status)}</td>
+        <td>${statusBadge(i.status)}${isAdmin && i.reviewed_by ? `<div style="font-size:11px;color:var(--muted);margin-top:3px;">Reviewed by ${escapeHtml(i.reviewed_by)}${i.review_date ? ', ' + formatDate(i.review_date) : ''}</div>` : ''}</td>
         <td style="display:flex;gap:6px;">
           ${isAdmin ? `<button class="btn btn-save" style="padding:5px 12px;font-size:12px;white-space:nowrap;" onclick="editIncident('${i.id}')">${i.status === 'closed' ? 'View' : 'Review &amp; close'}</button>
           <button class="btn btn-danger" style="padding:5px 12px;font-size:12px;" onclick="deleteIncident('${i.id}')">Delete</button>` : '<span style="font-size:12px;color:var(--muted);">Sent to office</span>'}
@@ -7645,12 +7650,14 @@ const TRAINING_MODULES = [
     g.style.display = '';
     g.innerHTML = closed
       ? `<div style="background:#dcfce7;border:1px solid #bbf7d0;border-radius:8px;padding:10px 14px;font-size:13px;color:var(--navy);">✓ This incident is <strong>closed</strong>${val('i-closed') ? ' (' + formatDate(val('i-closed')) + ')' : ''}. To reopen it, change Status at the bottom and save.</div>`
-      : `<div style="background:var(--teal-light);border:1px solid #99d8cc;border-radius:8px;padding:10px 14px;font-size:13px;color:var(--navy);line-height:1.5;"><strong>To review and close:</strong> complete the management review below (notifications, investigation, root cause, lessons learned, follow-up actions), then press <strong>✓ Close incident</strong> at the bottom. Use <em>Save review (keep open)</em> if you need to come back to it.</div>`;
+      : `<div style="background:var(--teal-light);border:1px solid #99d8cc;border-radius:8px;padding:10px 14px;font-size:13px;color:var(--navy);line-height:1.5;"><strong>To review and close:</strong> complete the management review below (notifications, investigation, root cause, lessons learned, follow-up actions) and the manager review &amp; sign-off, then press <strong>✓ Close incident</strong> at the bottom. Use <em>Save review (keep open)</em> if you need to come back to it.</div>`;
   }
   async function closeIncidentFromReview() {
     const missing = [];
     if (!val('i-investigation')) missing.push('Investigation');
     if (!val('i-lessons')) missing.push('Lessons learned');
+    if (!val('i-reviewed-by')) missing.push('Reviewed by');
+    if (!val('i-review-notes')) missing.push('Review comments');
     const warn = [];
     if (val('i-cqc') === 'yes' && !val('i-cqc-date')) warn.push('it is marked CQC notifiable but no date sent is recorded');
     if (val('i-cqc') === 'unsure') warn.push('CQC notifiable is still marked "Unsure"');
@@ -7662,6 +7669,7 @@ const TRAINING_MODULES = [
     if (warn.length) msg += '\n\nPlease check: ' + warn.join('; ') + '.';
     if (!confirm(msg)) return;
     document.getElementById('i-status').value = 'closed';
+    if (!val('i-review-date')) document.getElementById('i-review-date').value = localISODate(new Date());
     if (!val('i-closed')) document.getElementById('i-closed').value = localISODate(new Date());
     await saveIncident();
   }
